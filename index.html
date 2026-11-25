@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2b2622">
+<title>おむすび 会計</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<style>
+:root{--bg:#f6f2ec;--card:#fff;--ink:#2b2622;--sub:#7a7068;--line:#e4ddd3;--accent:#b5562b;--food:#8a5a2b;--drink:#2b6a8a;--ok:#2e7d4f;--warn:#c0392b}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;font-size:16px}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+input,textarea{font:inherit}
+.app{display:flex;flex-direction:column;height:100dvh}
+header{background:var(--ink);color:#fff;padding:10px 14px calc(10px);padding-top:calc(10px + env(safe-area-inset-top));display:flex;align-items:center;gap:10px}
+header .date{font-weight:700}
+header .sales{margin-left:auto;font-variant-numeric:tabular-nums}
+.badge{font-size:13px;padding:3px 8px;border-radius:999px;background:#3f8a5c;white-space:nowrap}
+.badge.wait{background:#d9822b}
+.badge.err{background:var(--warn)}
+main{flex:1;overflow:auto;-webkit-overflow-scrolling:touch}
+nav.tabs{display:flex;background:#fff;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav.tabs button{flex:1;padding:12px 0 14px;font-size:15px;color:var(--sub)}
+nav.tabs button.on{color:var(--accent);font-weight:700;box-shadow:inset 0 3px 0 var(--accent)}
+.seg{display:flex;gap:8px;padding:10px 12px;position:sticky;top:0;background:var(--bg);z-index:2}
+.seg button{flex:1;padding:12px;border-radius:12px;background:#fff;border:2px solid var(--line);font-weight:700;font-size:17px}
+.seg button.on.food{border-color:var(--food);background:var(--food);color:#fff}
+.seg button.on.drink{border-color:var(--drink);background:var(--drink);color:#fff}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:0 12px 120px}
+.item{position:relative;background:#fff;border:1px solid var(--line);border-radius:12px;min-height:70px;padding:10px 10px 8px;text-align:left;display:flex;flex-direction:column;justify-content:space-between}
+.item:active{transform:scale(.97);background:#fbf3ea}
+.item .n{font-size:15px;line-height:1.25}
+.item .p{font-size:13px;color:var(--sub);margin-top:4px}
+.item .q{position:absolute;top:-6px;right:-6px;background:var(--accent);color:#fff;border-radius:999px;min-width:26px;height:26px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;padding:0 6px}
+.item.other{border-style:dashed;color:var(--sub);justify-content:center;align-items:center}
+.bar{position:fixed;left:0;right:0;bottom:calc(52px + env(safe-area-inset-bottom));padding:10px 12px;pointer-events:none}
+.bar .in{pointer-events:auto;background:var(--ink);color:#fff;border-radius:16px;display:flex;align-items:center;padding:8px 8px 8px 16px;gap:10px;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+.bar .sum{flex:1;font-variant-numeric:tabular-nums}
+.bar .sum b{font-size:20px}
+.bar .sum small{display:block;font-size:12px;opacity:.75}
+.bar .go{background:var(--accent);color:#fff;font-weight:700;padding:14px 18px;border-radius:12px;font-size:17px}
+.bar .go:disabled{opacity:.4}
+.sheet-bg{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:10;display:none}
+.sheet{position:fixed;left:0;right:0;bottom:0;max-height:92dvh;overflow:auto;background:var(--bg);border-radius:18px 18px 0 0;z-index:11;padding:14px 14px calc(16px + env(safe-area-inset-bottom));display:none}
+.show{display:block}
+.sheet h2{margin:2px 0 10px;font-size:18px;display:flex;align-items:center}
+.sheet h2 .x{margin-left:auto;font-size:15px;color:var(--sub);padding:6px 4px}
+.lines{background:#fff;border-radius:12px;border:1px solid var(--line)}
+.line{display:flex;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line);gap:8px}
+.line:last-child{border-bottom:0}
+.line .nm{flex:1;font-size:15px}
+.line .nm small{display:block;color:var(--sub);font-size:12px}
+.step{display:flex;align-items:center;gap:4px}
+.step button{width:40px;height:40px;border-radius:10px;background:#f0e9df;font-size:22px;font-weight:700}
+.step span{min-width:28px;text-align:center;font-weight:700;font-variant-numeric:tabular-nums}
+.row{display:flex;align-items:center;gap:10px;margin:12px 0}
+.row label{min-width:72px;color:var(--sub);font-size:14px}
+.row input[type=number],.row input[type=text],.row input[type=url],.row input[type=password]{flex:1;padding:12px;border-radius:10px;border:1px solid var(--line);background:#fff;font-size:17px;min-width:0}
+.total{background:#fff;border-radius:12px;border:1px solid var(--line);padding:12px 14px;margin:12px 0;font-variant-numeric:tabular-nums}
+.total .big{font-size:30px;font-weight:800}
+.total .sm{color:var(--sub);font-size:13px;margin-top:2px}
+.pay{display:flex;gap:8px;margin:12px 0}
+.pay button{flex:1;padding:16px 0;border-radius:12px;background:#fff;border:2px solid var(--line);font-weight:700;font-size:18px}
+.pay button.on{border-color:var(--accent);background:var(--accent);color:#fff}
+.link{color:var(--accent);font-size:14px;text-decoration:underline;padding:6px 0}
+.primary{width:100%;padding:18px;border-radius:14px;background:var(--accent);color:#fff;font-weight:800;font-size:19px;margin-top:6px}
+.primary:disabled{opacity:.4}
+.secondary{width:100%;padding:14px;border-radius:12px;background:#fff;border:1px solid var(--line);font-weight:700;margin-top:8px}
+.danger{color:var(--warn)}
+.pad{padding:12px 14px 24px}
+.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:12px}
+.card h3{margin:0 0 8px;font-size:15px;color:var(--sub);font-weight:600}
+.kv{display:grid;grid-template-columns:1fr auto;gap:6px 10px;font-variant-numeric:tabular-nums}
+.kv .k{color:var(--sub)}
+.kv .v{text-align:right;font-weight:600}
+.kv .v.big{font-size:22px;font-weight:800}
+.daynav{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+.daynav button{width:44px;height:44px;border-radius:12px;background:#fff;border:1px solid var(--line);font-size:20px}
+.daynav .d{flex:1;text-align:center;font-weight:800;font-size:18px}
+.chk{display:flex;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);gap:10px}
+.chk:last-child{border-bottom:0}
+.chk .t{color:var(--sub);font-size:13px;width:44px}
+.chk .b{flex:1;font-size:14px}
+.chk .b small{display:block;color:var(--sub);font-size:12px}
+.chk .a{font-weight:700;font-variant-numeric:tabular-nums;text-align:right}
+.chk.void{opacity:.45}.chk.void .a{text-decoration:line-through}
+.chk .del{font-size:13px;color:var(--warn);padding:6px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips button{padding:10px 14px;border-radius:999px;background:#fff;border:1px solid var(--line)}
+.chips button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+textarea{width:100%;min-height:70px;padding:10px;border-radius:10px;border:1px solid var(--line)}
+.note{font-size:13px;color:var(--sub);line-height:1.6}
+.toast{position:fixed;left:50%;top:calc(64px + env(safe-area-inset-top));transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:12px;z-index:30;opacity:0;transition:opacity .2s;pointer-events:none;font-size:15px;max-width:90vw;text-align:center}
+.toast.on{opacity:1}
+.closed{color:var(--ok);font-weight:700}
+.cand{display:inline-flex;align-items:center}.chips .cand .candx{border:0;background:none;padding:8px 6px;color:var(--sub);font-size:15px}
+.empty{color:var(--sub);text-align:center;padding:20px 0}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <span class="date" id="hdDate"></span>
+    <span class="sales" id="hdSales"></span>
+    <span class="badge" id="hdSync">送信済</span>
+  </header>
+  <main id="main"></main>
+  <nav class="tabs">
+    <button data-tab="pos" class="on">会計</button>
+    <button data-tab="close">締め</button>
+    <button data-tab="settings">設定</button>
+  </nav>
+</div>
+<div class="bar" id="bar"><div class="in">
+  <div class="sum" id="barSum"></div>
+  <button class="go" id="barGo">会計へ</button>
+</div></div>
+<div class="sheet-bg" id="sheetBg"></div>
+<div class="sheet" id="sheet"></div>
+<div class="toast" id="toast"></div>
+
+<script src="calc.js"></script>
+<script src="menu.js"></script>
+<script>
+'use strict';
+const APP_VERSION = '0.1.2';
+const yen = n => '¥' + Math.round(n).toLocaleString('ja-JP');
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
+const hhmm = iso => { const d = new Date(iso); return String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0'); };
+
+/* ---------- 端末内保存（IndexedDB） ---------- */
+const DB = (() => {
+  let dbp;
+  function open() {
+    if (dbp) return dbp;
+    dbp = new Promise((res, rej) => {
+      const r = indexedDB.open('omusubi-kaikei', 1);
+      r.onupgradeneeded = () => {
+        const db = r.result;
+        db.createObjectStore('checks', { keyPath: 'id' }).createIndex('date', 'date');
+        db.createObjectStore('days', { keyPath: 'date' });
+        db.createObjectStore('outbox', { keyPath: 'key' });
+        db.createObjectStore('kv', { keyPath: 'k' });
+      };
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    });
+    return dbp;
+  }
+  async function tx(store, mode, fn) {
+    const db = await open();
+    return new Promise((res, rej) => {
+      const t = db.transaction(store, mode);
+      let out;
+      Promise.resolve(fn(t.objectStore(store))).then(v => out = v);
+      t.oncomplete = () => res(out);
+      t.onerror = () => rej(t.error);
+      t.onabort = () => rej(t.error);
+    });
+  }
+  const req = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+  return {
+    put: (s, v) => tx(s, 'readwrite', st => { st.put(v); }),
+    del: (s, k) => tx(s, 'readwrite', st => { st.delete(k); }),
+    get: (s, k) => tx(s, 'readonly', st => req(st.get(k))),
+    all: s => tx(s, 'readonly', st => req(st.getAll())),
+    byDate: d => tx('checks', 'readonly', st => req(st.index('date').getAll(d))),
+    count: s => tx(s, 'readonly', st => req(st.count())),
+    async kv(k, v) { if (v === undefined) { const r = await this.get('kv', k); return r ? r.v : undefined; } return this.put('kv', { k, v }); },
+    // 会計の保存と送信待ちへの登録を同じ処理で行う
+    async saveWithOutbox(store, value, key, payload) {
+      const db = await open();
+      return new Promise((res, rej) => {
+        const t = db.transaction([store, 'outbox'], 'readwrite');
+        t.objectStore(store).put(value);
+        t.objectStore('outbox').put({ key, payload, at: new Date().toISOString() });
+        t.oncomplete = () => res(); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
+      });
+    }
+  };
+})();
+
+/* ---------- 状態 ---------- */
+const S = {
+  tab: 'pos', cat: 'food',
+  draft: { lines: {}, extras: [], discount: 0, guests: 1, pay: 'cash', cashPart: '', memo: '' },
+  usage: {}, closeDate: Calc.bizDate(), syncState: 'ok', lastErr: ''
+};
+async function saveDraft() { await DB.kv('draft', S.draft); }
+
+function draftItems() {
+  const items = [];
+  for (const [id, qty] of Object.entries(S.draft.lines)) {
+    const m = MENU.find(x => String(x.id) === String(id));
+    if (m && qty > 0) items.push({ id: m.id, name: m.name, cat: m.cat, price: m.price, qty });
+  }
+  for (const e of S.draft.extras) if (e.qty > 0) items.push({ id: 'x:' + e.k, name: e.name, cat: e.cat, price: e.price, qty: e.qty, extra: true });
+  return items;
+}
+
+/* ---------- 画面：会計 ---------- */
+function renderPos() {
+  const list = MENU.filter(m => m.cat === S.cat)
+    .sort((a, b) => (S.usage[b.id] || 0) - (S.usage[a.id] || 0) || a.order - b.order);
+  const extrasHere = S.draft.extras.filter(e => e.cat === S.cat && e.qty > 0);
+  $('#main').innerHTML = `
+    <div class="seg">
+      <button class="food ${S.cat==='food'?'on':''}" data-cat="food">フード</button>
+      <button class="drink ${S.cat==='drink'?'on':''}" data-cat="drink">ドリンク</button>
+    </div>
+    <div class="grid">
+      ${list.map(m => { const q = S.draft.lines[m.id] || 0; return `
+        <button class="item" data-add="${m.id}">
+          <span class="n">${esc(m.name)}</span><span class="p">${yen(m.price)}</span>
+          ${q ? `<span class="q">${q}</span>` : ''}
+        </button>`; }).join('')}
+      ${extrasHere.map(e => `<button class="item" data-addx="${e.k}"><span class="n">${esc(e.name)}</span><span class="p">${yen(e.price)}（手入力）</span><span class="q">${e.qty}</span></button>`).join('')}
+      <button class="item other" data-other="1">＋ その他（品名と金額を入力）</button>
+    </div>`;
+  renderBar();
+}
+function renderBar() {
+  const items = draftItems();
+  const n = items.reduce((a, b) => a + b.qty, 0);
+  const r = Calc.calcCheck(items, S.draft.discount);
+  $('#bar').style.display = S.tab === 'pos' ? 'block' : 'none';
+  $('#barSum').innerHTML = n ? `<b>${yen(r.total)}</b> <span>${n}品</span><small>税抜 ${yen(r.ex)}${r.discount ? '・値引き ' + yen(r.discount) : ''}</small>` : `<span style="opacity:.7">メニューを押して追加</span>`;
+  $('#barGo').disabled = !n;
+}
+
+/* ---------- 会計シート ---------- */
+function openCheckout() {
+  const items = draftItems();
+  if (!items.length) return;
+  const d = S.draft;
+  const r = Calc.calcCheck(items, d.discount);
+  const cashPart = Math.min(Math.max(0, Math.floor(Number(d.cashPart) || 0)), r.total);
+  $('#sheet').innerHTML = `
+    <h2>会計 <button class="x" data-close-sheet>閉じる</button></h2>
+    <div class="lines">
+      ${items.map(it => `<div class="line">
+        <div class="nm">${esc(it.name)}<small>${it.cat==='food'?'フード':'ドリンク'}・${yen(it.price)}</small></div>
+        <div class="step"><button data-dec="${it.id}">−</button><span>${it.qty}</span><button data-inc="${it.id}">＋</button></div>
+      </div>`).join('')}
+    </div>
+    <div class="row"><label>人数</label>
+      <div class="step"><button data-g="-1">−</button><span style="min-width:44px;font-size:20px">${d.guests}人</span><button data-g="1">＋</button></div>
+    </div>
+    <div class="total">
+      <div class="sm">お会計（税込）</div>
+      <div class="big">${yen(r.total)}</div>
+      <div class="sm">税抜 ${yen(r.ex)} ×1.1 → ${yen(r.gross)}${r.discount ? ' − 値引き ' + yen(r.discount) : ''}</div>
+      <div class="sm">フード ${yen(r.food)} ／ ドリンク ${yen(r.drink)}</div>
+    </div>
+    <div class="pay">
+      <button data-pay="cash" class="${d.pay==='cash'?'on':''}">現金</button>
+      <button data-pay="card" class="${d.pay==='card'?'on':''}">カード</button>
+    </div>
+    ${d.pay === 'mixed' ? `
+      <div class="row"><label>うち現金</label><input type="number" inputmode="numeric" id="cashPart" value="${esc(d.cashPart)}" placeholder="0"></div>
+      <div class="note">カード ${yen(r.total - cashPart)}</div>` : ''}
+    <details ${d.discount || d.memo || d.pay==='mixed' ? 'open' : ''} style="margin:8px 0">
+      <summary class="link">値引き・メモ・現金とカードに分ける</summary>
+      <div class="row"><label>値引き</label><input type="number" inputmode="numeric" id="disc" value="${d.discount || ''}" placeholder="0（税込の円）"></div>
+      <div class="row"><label>メモ</label><input type="text" id="memo" value="${esc(d.memo)}" placeholder="例：〇〇さん2名、スタッフドリンク"></div>
+      <button class="link" data-pay="${d.pay==='mixed'?'cash':'mixed'}">${d.pay==='mixed' ? '分けるのをやめる' : '現金とカードに分ける'}</button>
+    </details>
+    <button class="primary" id="commit">${yen(r.total)} で確定</button>
+    <button class="secondary danger" id="clearDraft">注文を全部消す</button>`;
+  showSheet(true);
+}
+function showSheet(on) { $('#sheet').classList.toggle('show', on); $('#sheetBg').classList.toggle('show', on); }
+
+async function commitCheck() {
+  const items = draftItems();
+  if (!items.length) return;
+  const d = S.draft;
+  const r = Calc.calcCheck(items, d.discount);
+  let cash = 0, card = 0;
+  if (d.pay === 'cash') cash = r.total;
+  else if (d.pay === 'card') card = r.total;
+  else { cash = Math.min(Math.max(0, Math.floor(Number(d.cashPart) || 0)), r.total); card = r.total - cash; }
+  const now = new Date();
+  const check = {
+    id: uid(), date: Calc.bizDate(now), at: now.toISOString(), guests: d.guests,
+    items: items.map(({ id, name, cat, price, qty }) => ({ id, name, cat, price, qty })),
+    exFood: r.exFood, exDrink: r.exDrink, discount: r.discount, total: r.total, food: r.food, drink: r.drink,
+    cash, card, memo: d.memo || '', status: 'ok', rev: 1, appVersion: APP_VERSION
+  };
+  await DB.saveWithOutbox('checks', check, 'check:' + check.id, { kind: 'check', ...check });
+  for (const it of items) if (!it.extra) S.usage[it.id] = (S.usage[it.id] || 0) + it.qty;
+  await DB.kv('usage', S.usage);
+  S.draft = { lines: {}, extras: [], discount: 0, guests: 1, pay: 'cash', cashPart: '', memo: '' };
+  await saveDraft();
+  await markDayDirty(check.date);
+  showSheet(false);
+  toast(`${yen(check.total)} を保存しました`);
+  render(); refreshHeader(); syncSoon();
+}
+
+function openOther() {
+  const cat = $('#sheet').dataset.ocat || S.cat;
+  const cands = (S.custom || []).filter(c => c.cat === cat).sort((a, b) => b.count - a.count || b.last.localeCompare(a.last));
+  $('#sheet').innerHTML = `
+    <h2>その他の品 <button class="x" data-close-sheet>閉じる</button></h2>
+    <div class="pay">
+      <button data-ocat="food" class="${cat==='food'?'on':''}">フード</button>
+      <button data-ocat="drink" class="${cat==='drink'?'on':''}">ドリンク</button>
+    </div>
+    ${cands.length ? `<div class="card"><h3>前に入れた品（押すと追加）</h3><div class="chips">
+      ${cands.map(c => `<span class="cand"><button data-cand="${esc(c.key)}">${esc(c.name)} ${yen(c.price)}</button><button class="candx" data-candx="${esc(c.key)}" aria-label="候補から外す">×</button></span>`).join('')}
+    </div></div>` : ''}
+    <div class="note">新しい品は、品名と<b>税抜</b>の金額を入れてください。一度入れた品は次から上の候補に出ます。</div>
+    <div class="row"><label>品名</label><input type="text" id="oName" placeholder="例：ヒラメ刺身"></div>
+    <div class="row"><label>税抜の円</label><input type="number" inputmode="numeric" id="oPrice" placeholder="例：980"></div>
+    <button class="primary" id="oAdd">追加</button>`;
+  $('#sheet').dataset.ocat = cat;
+  showSheet(true);
+}
+const customKey = (name, price, cat) => cat + '|' + name + '|' + price;
+async function addExtra(name, price, cat) {
+  const ex = S.draft.extras.find(e => e.name === name && e.price === price && e.cat === cat);
+  if (ex) ex.qty++; else S.draft.extras.push({ k: uid().slice(0, 8), name, price, cat, qty: 1 });
+  const key = customKey(name, price, cat);
+  const c = (S.custom || []).find(x => x.key === key);
+  if (c) { c.count++; c.last = new Date().toISOString(); }
+  else S.custom = [...(S.custom || []), { key, name, price, cat, count: 1, last: new Date().toISOString() }];
+  await DB.kv('custom', S.custom);
+  await saveDraft();
+  showSheet(false); S.cat = cat; render();
+  toast(`${name} を追加しました`);
+}
+
+/* ---------- 画面：締め ---------- */
+async function renderClose() {
+  const date = S.closeDate;
+  const checks = (await DB.byDate(date)).sort((a, b) => a.at.localeCompare(b.at));
+  const day = (await DB.get('days', date)) || { date, weather: '', memo: '' };
+  const s = Calc.sumDay(checks);
+  const weathers = ['晴れ', '曇り', '雨', '雪', '晴れのち曇り', '曇りのち雨', '雨のち曇り'];
+  $('#main').innerHTML = `<div class="pad">
+    <div class="daynav"><button data-day="-1">‹</button><div class="d">${date}（${'日月火水木金土'[new Date(date).getDay()]}）</div><button data-day="1">›</button></div>
+    <div class="card"><h3>この日の売上</h3><div class="kv">
+      <div class="k">売上合計</div><div class="v big">${yen(s.total)}</div>
+      <div class="k">客数</div><div class="v">${s.guests}人</div>
+      <div class="k">現金</div><div class="v">${yen(s.cash)}</div>
+      <div class="k">カード</div><div class="v">${yen(s.card)}</div>
+      <div class="k">フード</div><div class="v">${yen(s.food)}</div>
+      <div class="k">ドリンク</div><div class="v">${yen(s.drink)}</div>
+      <div class="k">客単価</div><div class="v">${s.guests ? yen(Math.round(s.total / s.guests)) : '—'}</div>
+    </div></div>
+    <div class="card"><h3>会計 ${s.count}件</h3>
+      ${checks.length ? checks.map(c => `<div class="chk ${c.status==='void'?'void':''}">
+        <div class="t">${hhmm(c.at)}</div>
+        <div class="b">${c.guests}人・${c.cash && c.card ? '現金+カード' : c.card ? 'カード' : '現金'}${c.discount ? '・値引き' + yen(c.discount) : ''}
+          <small>${esc(c.items.map(i => i.name + (i.qty > 1 ? '×' + i.qty : '')).join('、'))}${c.memo ? '／' + esc(c.memo) : ''}</small></div>
+        <div class="a">${yen(c.total)}</div>
+        ${c.status === 'void' ? '<span class="note">取消</span>' : `<button class="del" data-void="${c.id}">取消</button>`}
+      </div>`).join('') : '<div class="empty">まだ会計がありません</div>'}
+      <div class="note" style="margin-top:8px">直したいときは「取消」して打ち直してください。</div>
+    </div>
+    <div class="card"><h3>天気</h3><div class="chips">
+      ${weathers.map(w => `<button data-w="${w}" class="${day.weather===w?'on':''}">${w}</button>`).join('')}
+    </div></div>
+    <div class="card"><h3>メモ（来店した人など）</h3>
+      <textarea id="dayMemo" placeholder="例：〇〇さんが部下と来店">${esc(day.memo)}</textarea>
+    </div>
+    ${day.closedAt ? `<div class="note closed" style="margin-bottom:8px">✓ ${hhmm(day.closedAt)} に締めました${day.dirty ? '（その後に変更あり。もう一度締めてください）' : ''}</div>` : ''}
+    <button class="primary" id="doClose" ${checks.length ? '' : 'disabled'}>${day.closedAt ? 'もう一度締めて送る' : '締めて送る'}</button>
+    <div class="note" style="margin-top:8px">締めた内容は売上管理シートの「受け箱」に届き、0時にClaudeが日次入力へ反映します。電波がないときは、つながった時に自動で送ります。</div>
+  </div>`;
+}
+
+async function markDayDirty(date) {
+  const day = await DB.get('days', date);
+  if (day && day.closedAt) { day.dirty = true; await DB.put('days', day); }
+}
+
+async function doClose() {
+  const date = S.closeDate;
+  const checks = await DB.byDate(date);
+  const s = Calc.sumDay(checks);
+  const day = (await DB.get('days', date)) || { date };
+  day.memo = $('#dayMemo').value.trim();
+  day.closedAt = new Date().toISOString();
+  day.dirty = false;
+  day.rev = (day.rev || 0) + 1;
+  const payload = {
+    kind: 'day', date, rev: day.rev, closedAt: day.closedAt,
+    total: s.total, guests: s.guests, cash: s.cash, card: s.card, emoney: 0, food: s.food, drink: s.drink,
+    weather: day.weather || '', memo: day.memo, checkCount: s.count, checkIds: checks.filter(c => c.status !== 'void').map(c => c.id),
+    appVersion: APP_VERSION
+  };
+  await DB.saveWithOutbox('days', day, 'day:' + date, payload);
+  toast(`${date} を締めました`);
+  render(); refreshHeader(); syncSoon();
+}
+
+async function voidCheck(id) {
+  const c = await DB.get('checks', id);
+  if (!c || c.status === 'void') return;
+  if (!confirm(`${hhmm(c.at)} の会計 ${yen(c.total)} を取消します。よろしいですか？\n（記録は「取消」として残ります）`)) return;
+  c.status = 'void'; c.voidAt = new Date().toISOString(); c.rev = (c.rev || 1) + 1;
+  await DB.saveWithOutbox('checks', c, 'check:' + c.id, { kind: 'check', ...c });
+  await markDayDirty(c.date);
+  toast('取消しました');
+  render(); refreshHeader(); syncSoon();
+}
+
+/* ---------- 画面：設定 ---------- */
+async function renderSettings() {
+  const url = (await DB.kv('gasUrl')) || '';
+  const token = (await DB.kv('token')) || '';
+  const pending = await DB.count('outbox');
+  const persisted = navigator.storage && navigator.storage.persisted ? await navigator.storage.persisted() : false;
+  $('#main').innerHTML = `<div class="pad">
+    <div class="card"><h3>送信</h3>
+      <div class="kv"><div class="k">未送信</div><div class="v">${pending}件</div>
+      <div class="k">最後の結果</div><div class="v" style="font-weight:400;font-size:13px">${esc(S.lastErr || (S.syncState === 'ok' ? '正常' : '—'))}</div></div>
+      <button class="secondary" id="syncNow">今すぐ送る</button>
+    </div>
+    <div class="card"><h3>送信先（最初に1回だけ設定）</h3>
+      <div class="row"><label>送信先URL</label><input type="url" id="gasUrl" value="${esc(url)}" placeholder="https://script.google.com/macros/s/…/exec"></div>
+      <div class="row"><label>合言葉</label><input type="password" id="token" value="${esc(token)}" placeholder="設置手順の合言葉"></div>
+      <button class="secondary" id="saveConf">保存</button>
+      <button class="secondary" id="ping">接続テスト</button>
+      <div class="note">URLと合言葉はこのスマホの中だけに保存されます。</div>
+    </div>
+    <div class="card"><h3>データの保護</h3>
+      <div class="note">消えにくい保存：${persisted ? '<b style="color:var(--ok)">有効</b>' : '未確定（ホーム画面に追加すると有効になりやすい）'}</div>
+      <button class="secondary" id="exportData">全データを書き出す（予備）</button>
+    </div>
+    <div class="note">おむすび 会計 v${APP_VERSION}／価格は税抜で計算（合計＝税抜×1.1の一の位切り捨て）</div>
+  </div>`;
+}
+
+/* ---------- 送信（受け箱へ） ---------- */
+let syncing = false, syncTimer;
+function syncSoon(ms = 800) { clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, ms); }
+async function syncNow() {
+  if (syncing) return;
+  const url = await DB.kv('gasUrl'), token = await DB.kv('token');
+  const items = await DB.all('outbox');
+  if (!items.length) { S.syncState = 'ok'; refreshHeader(); return; }
+  if (!url || !token) { S.syncState = 'wait'; S.lastErr = '送信先が未設定'; refreshHeader(); return; }
+  if (!navigator.onLine) { S.syncState = 'wait'; S.lastErr = '電波なし（つながったら送ります）'; refreshHeader(); return; }
+  syncing = true;
+  try {
+    for (let i = 0; i < items.length; i += 20) {
+      const batch = items.slice(i, i + 20);
+      const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ token, items: batch.map(b => ({ key: b.key, ...b.payload })) }) });
+      const j = await res.json();
+      if (!j.ok) throw new Error(j.error || '受け箱がエラーを返しました');
+      // 受け箱が受け取ったと返したものだけ消す。その間に更新された分は残す
+      for (const b of batch) {
+        if (!(j.accepted || []).includes(b.key)) continue;
+        const cur = await DB.get('outbox', b.key);
+        if (cur && cur.at === b.at) await DB.del('outbox', b.key);
+      }
+    }
+    S.lastErr = '正常（' + hhmm(new Date().toISOString()) + '）';
+  } catch (e) {
+    S.lastErr = '送れませんでした：' + (e.message || e) + '（自動で再送します）';
+  } finally {
+    syncing = false;
+    const left = await DB.count('outbox');
+    S.syncState = left ? 'err' : 'ok';
+    refreshHeader();
+    if (S.tab === 'settings') renderSettings();
+  }
+}
+
+/* ---------- 共通 ---------- */
+async function refreshHeader() {
+  const date = Calc.bizDate();
+  const s = Calc.sumDay(await DB.byDate(date));
+  $('#hdDate').textContent = date.slice(5);
+  $('#hdSales').textContent = '本日 ' + yen(s.total);
+  const n = await DB.count('outbox');
+  const b = $('#hdSync');
+  b.className = 'badge' + (n ? (S.syncState === 'err' ? ' err' : ' wait') : '');
+  b.textContent = n ? `未送信 ${n}件` : '送信済';
+}
+let toastT;
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 1800); }
+function render() {
+  document.querySelectorAll('nav.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === S.tab));
+  $('#bar').style.display = S.tab === 'pos' ? 'block' : 'none';
+  if (S.tab === 'pos') renderPos(); else if (S.tab === 'close') renderClose(); else renderSettings();
+}
+
+/* ---------- 操作 ---------- */
+document.addEventListener('click', async e => {
+  const t = e.target.closest('button,[data-close-sheet],summary');
+  if (!t) return;
+  const ds = t.dataset;
+  if (ds.tab) { S.tab = ds.tab; if (ds.tab === 'close') S.closeDate = Calc.bizDate(); $('#main').scrollTop = 0; render(); return; }
+  if (ds.cat) { S.cat = ds.cat; renderPos(); $('#main').scrollTop = 0; return; }
+  if (ds.add) { S.draft.lines[ds.add] = (S.draft.lines[ds.add] || 0) + 1; saveDraft(); renderPos(); return; }
+  if (ds.addx) { const x = S.draft.extras.find(v => v.k === ds.addx); if (x) x.qty++; saveDraft(); renderPos(); return; }
+  if (ds.other) { $('#sheet').dataset.ocat = S.cat; openOther(); return; }
+  if (t.id === 'barGo') { openCheckout(); return; }
+  if (ds.closeSheet !== undefined || t.hasAttribute('data-close-sheet')) { showSheet(false); render(); return; }
+  if (ds.inc || ds.dec) {
+    const id = ds.inc || ds.dec, d = ds.inc ? 1 : -1;
+    if (String(id).startsWith('x:')) { const x = S.draft.extras.find(v => 'x:' + v.k === id); if (x) x.qty = Math.max(0, x.qty + d); S.draft.extras = S.draft.extras.filter(v => v.qty > 0); }
+    else { S.draft.lines[id] = Math.max(0, (S.draft.lines[id] || 0) + d); if (!S.draft.lines[id]) delete S.draft.lines[id]; }
+    await saveDraft();
+    if (draftItems().length) openCheckout(); else { showSheet(false); render(); }
+    return;
+  }
+  if (ds.g) { S.draft.guests = Math.max(1, S.draft.guests + Number(ds.g)); await saveDraft(); openCheckout(); return; }
+  if (ds.pay) { S.draft.pay = ds.pay; await saveDraft(); openCheckout(); return; }
+  if (ds.ocat) { $('#sheet').dataset.ocat = ds.ocat; openOther(); return; }
+  if (ds.cand) { const c = (S.custom || []).find(x => x.key === ds.cand); if (c) await addExtra(c.name, c.price, c.cat); return; }
+  if (ds.candx) {
+    const c = (S.custom || []).find(x => x.key === ds.candx); if (!c) return;
+    if (!confirm(`「${c.name} ${yen(c.price)}」を候補から外します。よろしいですか？\n（これまでの会計の記録は消えません）`)) return;
+    S.custom = S.custom.filter(x => x.key !== ds.candx); await DB.kv('custom', S.custom); openOther(); return;
+  }
+  if (t.id === 'oAdd') {
+    const name = $('#oName').value.trim(), price = Math.floor(Number($('#oPrice').value));
+    if (!name || !(price > 0)) { toast('品名と金額を入れてください'); return; }
+    await addExtra(name, price, $('#sheet').dataset.ocat || S.cat); return;
+  }
+  if (t.id === 'commit') { t.disabled = true; await commitCheck(); return; }
+  if (t.id === 'clearDraft') {
+    if (!confirm('今入れている注文を全部消します。よろしいですか？')) return;
+    S.draft = { lines: {}, extras: [], discount: 0, guests: 1, pay: 'cash', cashPart: '', memo: '' };
+    await saveDraft(); showSheet(false); render(); return;
+  }
+  if (ds.day) {
+    const d = new Date(S.closeDate.replace(/\//g, '-') + 'T12:00:00'); d.setDate(d.getDate() + Number(ds.day));
+    S.closeDate = `${d.getFullYear()}/${String(d.getMonth()+1).padStart(2,'0')}/${String(d.getDate()).padStart(2,'0')}`;
+    renderClose(); return;
+  }
+  if (ds.void) { await voidCheck(ds.void); return; }
+  if (ds.w) {
+    const day = (await DB.get('days', S.closeDate)) || { date: S.closeDate };
+    day.weather = day.weather === ds.w ? '' : ds.w; if (day.closedAt) day.dirty = true;
+    day.memo = $('#dayMemo').value; await DB.put('days', day); renderClose(); return;
+  }
+  if (t.id === 'doClose') { await doClose(); return; }
+  if (t.id === 'saveConf' || t.id === 'ping') {
+    await DB.kv('gasUrl', $('#gasUrl').value.trim()); await DB.kv('token', $('#token').value.trim());
+    if (t.id === 'saveConf') { toast('保存しました'); syncSoon(100); return; }
+    try {
+      const res = await fetch($('#gasUrl').value.trim(), { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ token: $('#token').value.trim(), items: [], ping: true }) });
+      const j = await res.json();
+      toast(j.ok ? '接続OK：受け箱に届きます' : '接続NG：' + (j.error || ''));
+    } catch (err) { toast('接続できませんでした：' + err.message); }
+    return;
+  }
+  if (t.id === 'syncNow') { await syncNow(); toast(S.lastErr); return; }
+  if (t.id === 'exportData') {
+    const data = { exportedAt: new Date().toISOString(), checks: await DB.all('checks'), days: await DB.all('days'), outbox: await DB.all('outbox') };
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }));
+    a.download = `omusubi-kaikei-${Calc.bizDate().replace(/\//g, '')}.json`; a.click();
+    return;
+  }
+});
+document.addEventListener('input', e => {
+  if (e.target.id === 'disc') { S.draft.discount = Math.max(0, Math.floor(Number(e.target.value) || 0)); saveDraft(); refreshCheckoutTotals(); }
+  if (e.target.id === 'memo') { S.draft.memo = e.target.value; saveDraft(); }
+  if (e.target.id === 'cashPart') { S.draft.cashPart = e.target.value; saveDraft(); refreshCheckoutTotals(); }
+});
+document.addEventListener('change', async e => {
+  if (e.target.id === 'dayMemo') { const day = (await DB.get('days', S.closeDate)) || { date: S.closeDate }; day.memo = e.target.value; if (day.closedAt) day.dirty = true; await DB.put('days', day); }
+});
+// 入力中は再描画せず、金額表示だけ更新する
+function refreshCheckoutTotals() {
+  const r = Calc.calcCheck(draftItems(), S.draft.discount);
+  const big = document.querySelector('.total .big'); if (big) big.textContent = yen(r.total);
+  const sms = document.querySelectorAll('.total .sm');
+  if (sms[1]) sms[1].textContent = `税抜 ${yen(r.ex)} ×1.1 → ${yen(r.gross)}${r.discount ? ' − 値引き ' + yen(r.discount) : ''}`;
+  if (sms[2]) sms[2].textContent = `フード ${yen(r.food)} ／ ドリンク ${yen(r.drink)}`;
+  const c = $('#commit'); if (c) c.textContent = `${yen(r.total)} で確定`;
+  const cp = Math.min(Math.max(0, Math.floor(Number(S.draft.cashPart) || 0)), r.total);
+  const note = document.querySelector('#cashPart')?.closest('.row')?.nextElementSibling; if (note && note.classList.contains('note')) note.textContent = `カード ${yen(r.total - cp)}`;
+  renderBar();
+}
+$('#sheetBg').addEventListener('click', () => { showSheet(false); render(); });
+
+/* ---------- 起動 ---------- */
+(async function start() {
+  const d = await DB.kv('draft'); if (d) S.draft = Object.assign(S.draft, d);
+  S.usage = (await DB.kv('usage')) || {};
+  S.custom = (await DB.kv('custom')) || [];
+  if (navigator.storage && navigator.storage.persist) { try { await navigator.storage.persist(); } catch (_) {} }
+  render(); refreshHeader();
+  syncSoon(1500);
+  window.addEventListener('online', () => syncSoon(500));
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { syncSoon(500); refreshHeader(); } });
+  setInterval(syncNow, 60 * 1000);
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    try { await navigator.serviceWorker.register('sw.js'); } catch (_) {}
+  }
+})();
+</script>
+</body>
+</html>
