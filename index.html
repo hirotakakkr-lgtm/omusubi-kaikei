@@ -34,6 +34,8 @@ nav.tabs button.on{color:var(--accent);font-weight:700;box-shadow:inset 0 3px 0 
 .item .n{font-size:15px;line-height:1.25}
 .item .p{font-size:13px;color:var(--sub);margin-top:4px}
 .item .q{position:absolute;top:-6px;right:-6px;background:var(--accent);color:#fff;border-radius:999px;min-width:26px;height:26px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;padding:0 6px}
+.item .sub{position:absolute;right:6px;bottom:6px;width:44px;height:36px;border-radius:10px;background:#f0e9df;color:var(--ink);display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:700;line-height:1}
+.item .p{padding-right:48px}
 .item.other{border-style:dashed;color:var(--sub);justify-content:center;align-items:center}
 .bar{position:fixed;left:0;right:0;bottom:calc(52px + env(safe-area-inset-bottom));padding:10px 12px;pointer-events:none}
 .bar .in{pointer-events:auto;background:var(--ink);color:#fff;border-radius:16px;display:flex;align-items:center;padding:8px 8px 8px 16px;gap:10px;box-shadow:0 6px 20px rgba(0,0,0,.25)}
@@ -126,7 +128,7 @@ textarea{width:100%;min-height:70px;padding:10px;border-radius:10px;border:1px s
 <script src="menu.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.1.5';
+const APP_VERSION = '0.1.6';
 const yen = n => '¥' + Math.round(n).toLocaleString('ja-JP');
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -217,9 +219,9 @@ function renderPos() {
       ${list.map(m => { const q = S.draft.lines[m.id] || 0; return `
         <button class="item" data-add="${m.id}">
           <span class="n">${esc(m.name)}</span><span class="p">${yen(m.price)}</span>
-          ${q ? `<span class="q">${q}</span>` : ''}
+          ${q ? `<span class="q">${q}</span><span class="sub" data-sub="${m.id}" role="button" aria-label="1つ減らす">−</span>` : ''}
         </button>`; }).join('')}
-      ${extrasHere.map(e => `<button class="item" data-addx="${e.k}"><span class="n">${esc(e.name)}</span><span class="p">${yen(e.price)}（手入力）</span><span class="q">${e.qty}</span></button>`).join('')}
+      ${extrasHere.map(e => `<button class="item" data-addx="${e.k}"><span class="n">${esc(e.name)}</span><span class="p">${yen(e.price)}（手入力）</span><span class="q">${e.qty}</span><span class="sub" data-subx="${e.k}" role="button" aria-label="1つ減らす">−</span></button>`).join('')}
       <button class="item other" data-other="1">＋ その他（品名と金額を入力）</button>
     </div>`;
   renderBar();
@@ -498,6 +500,12 @@ function render() {
 /* ---------- 操作 ---------- */
 document.addEventListener('click', async e => {
   const t = e.target.closest('button,[data-close-sheet],summary');
+  const sub = e.target.closest('[data-sub],[data-subx]');
+  if (sub) {
+    if (sub.dataset.sub) { const id = sub.dataset.sub; S.draft.lines[id] = Math.max(0, (S.draft.lines[id] || 0) - 1); if (!S.draft.lines[id]) delete S.draft.lines[id]; }
+    else { const x = S.draft.extras.find(v => v.k === sub.dataset.subx); if (x) x.qty = Math.max(0, x.qty - 1); S.draft.extras = S.draft.extras.filter(v => v.qty > 0); }
+    saveDraft(); renderPos(); return;
+  }
   if (!t) return;
   const ds = t.dataset;
   if (ds.tab) { S.tab = ds.tab; if (ds.tab === 'close') S.closeDate = Calc.bizDate(); $('#main').scrollTop = 0; render(); return; }
