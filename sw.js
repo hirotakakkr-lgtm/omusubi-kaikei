@@ -1,5 +1,5 @@
 // オフラインでも動くように、アプリ本体をスマホに保存しておく
-const CACHE = 'omusubi-kaikei-v0.1.7';
+const CACHE = 'omusubi-kaikei-v0.1.8';
 const FILES = ['./', './index.html', './calc.js', './menu.js', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => {

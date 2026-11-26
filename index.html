@@ -148,6 +148,36 @@ nav.tabs button.on{color:var(--ink);box-shadow:inset 0 3px 0 var(--ink)}
 .card{border:0;box-shadow:0 1px 2px rgba(0,0,0,.08)}
 .kv .v.big{font-size:28px}
 .chips button.on{background:var(--ink)}
+
+/* ===== 和モダン v0.1.8 ===== */
+:root{--bg:#f3efe6;--ink:#2a2724;--sub:#7d756b;--line:#ddd5c7;--accent:#2a2724;--food:#b3472d;--drink:#2f4e74;--cash:#4f6f3a;--card:#2f4e74}
+html,body{background:var(--bg) linear-gradient(0deg,rgba(0,0,0,.012) 1px,transparent 1px) 0 0/100% 3px}
+.mincho,header .sales,.seg button,.sheet h2,.total .big,.bar .sum b,nav.tabs button,.card h3{font-family:"Hiragino Mincho ProN","Yu Mincho","Noto Serif JP","Noto Serif CJK JP",serif}
+header{background:#2a2724;border-bottom:3px solid #b3472d}
+header .sales{font-weight:700}
+.seg button{background:#e6dfd2;color:#5d554b;border-radius:6px;font-weight:700;letter-spacing:.2em}
+.item{border-radius:6px;background:#fffdf8;box-shadow:0 0 0 1px var(--line)}
+.item::before{width:4px;top:0;bottom:0;border-radius:6px 0 0 6px}
+.item .p{font-family:"Hiragino Mincho ProN","Yu Mincho","Noto Serif JP","Noto Serif CJK JP",serif;font-weight:700;font-size:20px}
+.item.sel{background:#fbefe9;box-shadow:inset 0 0 0 2px var(--food)}
+.grid.drink .item.sel{background:#eef2f7;box-shadow:inset 0 0 0 2px var(--drink)}
+.item .q{border-radius:4px}
+.item .sub{border-radius:6px;background:#fffdf8;box-shadow:inset 0 0 0 1.5px #c9bfae}
+.item.other{box-shadow:inset 0 0 0 1.5px #c9bfae;border-radius:6px}
+.bar .in{background:#2a2724;border-radius:8px;box-shadow:0 6px 18px rgba(42,39,36,.35)}
+.bar .go{border-radius:6px;letter-spacing:.1em}
+nav.tabs{background:#fffdf8}
+nav.tabs button.on{color:#b3472d;box-shadow:inset 0 3px 0 #b3472d}
+.row.guests{background:#fffdf8;border-color:#2a2724;border-radius:6px}
+.lines,.card{background:#fffdf8;border-radius:6px;box-shadow:0 0 0 1px var(--line)}
+.step button{background:#ece5d8;border-radius:6px}
+.total{background:#2a2724;border-radius:6px;border-left:6px solid #b3472d}
+.pay button{border-radius:6px;background:#fffdf8;box-shadow:inset 0 0 0 1.5px #c9bfae;letter-spacing:.15em}
+.primary{border-radius:6px;letter-spacing:.05em}
+.secondary{border-radius:6px;background:#fffdf8}
+.link{color:#2f4e74}
+.chips button{border-radius:4px;background:#fffdf8}
+.badge{border-radius:4px}
 </style>
 </head>
 <body>
@@ -176,7 +206,7 @@ nav.tabs button.on{color:var(--ink);box-shadow:inset 0 3px 0 var(--ink)}
 <script src="menu.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.1.7';
+const APP_VERSION = '0.1.8';
 const yen = n => '¥' + Math.round(n).toLocaleString('ja-JP');
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
