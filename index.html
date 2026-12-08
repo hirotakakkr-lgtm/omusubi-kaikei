@@ -206,7 +206,7 @@ nav.tabs button.on{color:#b3472d;box-shadow:inset 0 3px 0 #b3472d}
 <script src="menu.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.1.8';
+const APP_VERSION = '0.1.9';
 const yen = n => '¥' + Math.round(n).toLocaleString('ja-JP');
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -422,17 +422,19 @@ async function renderClose() {
   const checks = (await DB.byDate(date)).sort((a, b) => a.at.localeCompare(b.at));
   const day = (await DB.get('days', date)) || { date, weather: '', memo: '' };
   const s = Calc.sumDay(checks);
+  const g = dayGuests(day, s);
+  const ch = Calc.countCharges(checks);
   const weathers = ['晴れ', '曇り', '雨', '雪', '晴れのち曇り', '曇りのち雨', '雨のち曇り'];
   $('#main').innerHTML = `<div class="pad">
     <div class="daynav"><button data-day="-1">‹</button><div class="d">${date}（${'日月火水木金土'[new Date(date).getDay()]}）</div><button data-day="1">›</button></div>
     <div class="card"><h3>この日の売上</h3><div class="kv">
       <div class="k">売上合計</div><div class="v big">${yen(s.total)}</div>
-      <div class="k">客数</div><div class="v">${s.guests}人</div>
+      <div class="k">客数</div><div class="v" id="sumGuests">${g}人</div>
       <div class="k">現金</div><div class="v">${yen(s.cash)}</div>
       <div class="k">カード</div><div class="v">${yen(s.card)}</div>
       <div class="k">フード</div><div class="v">${yen(s.food)}</div>
       <div class="k">ドリンク</div><div class="v">${yen(s.drink)}</div>
-      <div class="k">客単価</div><div class="v">${s.guests ? yen(Math.round(s.total / s.guests)) : '—'}</div>
+      <div class="k">客単価</div><div class="v" id="sumPer" data-total="${s.total}">${g ? yen(Math.round(s.total / g)) : '—'}</div>
     </div></div>
     <div class="card"><h3>会計 ${s.count}件</h3>
       ${checks.length ? checks.map(c => `<div class="chk ${c.status==='void'?'void':''}">
@@ -443,6 +445,10 @@ async function renderClose() {
         ${c.status === 'void' ? '<span class="note">取消</span>' : `<button class="del" data-void="${c.id}">取消</button>`}
       </div>`).join('') : '<div class="empty">まだ会計がありません</div>'}
       <div class="note" style="margin-top:8px">直したいときは「取消」して打ち直してください。</div>
+    </div>
+    <div class="card"><h3>客数</h3>
+      <div class="row guests" style="margin:4px 0 8px"><label for="dayGuests">客数</label><input type="number" inputmode="numeric" min="1" id="dayGuests" value="${g}"><span>人</span></div>
+      <div class="note">ここに入れた数が、この日の客数になります（1日に2回来た人は1人と数える）。<br>会計の人数の合計：${s.guests}人／チャージ（コース含む）：${ch}つ</div>
     </div>
     <div class="card"><h3>天気</h3><div class="chips">
       ${weathers.map(w => `<button data-w="${w}" class="${day.weather===w?'on':''}">${w}</button>`).join('')}
@@ -461,18 +467,49 @@ async function markDayDirty(date) {
   if (day && day.closedAt) { day.dirty = true; await DB.put('days', day); }
 }
 
-async function doClose() {
+// 客数：店主が締めの画面で入れた数を正とする。入れていない日は会計の人数の合計
+function dayGuests(day, s) {
+  return day && day.guestsEdited && day.guests > 0 ? day.guests : s.guests;
+}
+async function saveDayGuests() {
+  const el = $('#dayGuests'); if (!el) return;
+  const v = Math.floor(Number(el.value));
+  if (!(v >= 1)) return;
+  const day = (await DB.get('days', S.closeDate)) || { date: S.closeDate };
+  if (day.guestsEdited && day.guests === v) return;
+  day.guests = v; day.guestsEdited = true;
+  if (day.closedAt) day.dirty = true;
+  await DB.put('days', day);
+}
+
+// 締めボタン：客数とチャージの数が違えば、締める前に知らせる（止めずに確認だけ）
+async function doClose(force) {
   const date = S.closeDate;
+  const el = $('#dayGuests');
+  if (el && !(Math.floor(Number(el.value)) >= 1)) { toast('客数を入れてください'); el.focus(); return; }
+  await saveDayGuests();
   const checks = await DB.byDate(date);
   const s = Calc.sumDay(checks);
   const day = (await DB.get('days', date)) || { date };
-  day.memo = $('#dayMemo').value.trim();
+  const g = dayGuests(day, s);
+  const ch = Calc.countCharges(checks);
+  if (!force && g !== ch) {
+    $('#sheet').innerHTML = `
+      <h2>締める前の確認</h2>
+      <div class="card"><div style="font-size:20px;font-weight:800">客数${g}人／チャージ${ch}つ。数が違います。</div>
+        <div class="note" style="margin-top:6px">チャージの数には、コースの数も入っています。2回目の来店でチャージを付けていない場合などは、このまま締めて大丈夫です。</div></div>
+      <button class="secondary" id="closeFix">人数を直す</button>
+      <button class="primary" id="closeAnyway">このまま締める</button>`;
+    showSheet(true);
+    return;
+  }
+  day.memo = $('#dayMemo') ? $('#dayMemo').value.trim() : (day.memo || '');
   day.closedAt = new Date().toISOString();
   day.dirty = false;
   day.rev = (day.rev || 0) + 1;
   const payload = {
     kind: 'day', date, rev: day.rev, closedAt: day.closedAt,
-    total: s.total, guests: s.guests, cash: s.cash, card: s.card, emoney: 0, food: s.food, drink: s.drink,
+    total: s.total, guests: g, cash: s.cash, card: s.card, emoney: 0, food: s.food, drink: s.drink,
     weather: day.weather || '', memo: day.memo, checkCount: s.count, checkIds: checks.filter(c => c.status !== 'void').map(c => c.id),
     appVersion: APP_VERSION
   };
@@ -632,7 +669,9 @@ document.addEventListener('click', async e => {
     day.weather = day.weather === ds.w ? '' : ds.w; if (day.closedAt) day.dirty = true;
     day.memo = $('#dayMemo').value; await DB.put('days', day); renderClose(); return;
   }
-  if (t.id === 'doClose') { await doClose(); return; }
+  if (t.id === 'doClose') { await doClose(false); return; }
+  if (t.id === 'closeFix') { showSheet(false); const el = $('#dayGuests'); if (el) { el.scrollIntoView({ block: 'center' }); el.focus(); el.select(); } return; }
+  if (t.id === 'closeAnyway') { showSheet(false); await doClose(true); return; }
   if (t.id === 'saveConf' || t.id === 'ping') {
     await DB.kv('gasUrl', $('#gasUrl').value.trim()); await DB.kv('token', $('#token').value.trim());
     if (t.id === 'saveConf') { toast('保存しました'); syncSoon(100); return; }
@@ -659,6 +698,16 @@ document.addEventListener('input', e => {
   if (e.target.id === 'cashPart') { S.draft.cashPart = e.target.value; saveDraft(); refreshCheckoutTotals(); }
 });
 document.addEventListener('change', async e => {
+  if (e.target.id === 'dayGuests') {
+    await saveDayGuests();
+    const v = Math.floor(Number(e.target.value));
+    if (v >= 1) {
+      const a = $('#sumGuests'), b = $('#sumPer');
+      if (a) a.textContent = v + '人';
+      if (b) b.textContent = yen(Math.round(Number(b.dataset.total) / v));
+    }
+    return;
+  }
   if (e.target.id === 'dayMemo') { const day = (await DB.get('days', S.closeDate)) || { date: S.closeDate }; day.memo = e.target.value; if (day.closedAt) day.dirty = true; await DB.put('days', day); }
 });
 // 入力中は再描画せず、金額表示だけ更新する

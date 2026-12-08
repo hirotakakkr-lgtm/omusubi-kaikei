@@ -44,6 +44,20 @@
     return `${t.getFullYear()}/${p(t.getMonth() + 1)}/${p(t.getDate())}`;
   }
 
-  const api = { calcCheck, sumDay, bizDate };
+  // 締めの人数チェック用：チャージの数（取消を除く）。名前が「チャージ」の品と、名前に「コース」が入る品を1つずつ数える
+  // （コースはチャージを付けないので、コース1つ＝チャージ1つとして数える。店主決定 2026-12-08）
+  function countCharges(checks) {
+    let n = 0;
+    for (const c of checks) {
+      if (c.status === 'void') continue;
+      for (const it of c.items || []) {
+        const name = String(it.name || '').trim();
+        if (name === 'チャージ' || name.includes('コース')) n += Math.round(Number(it.qty) || 0);
+      }
+    }
+    return n;
+  }
+
+  const api = { calcCheck, sumDay, bizDate, countCharges };
   if (typeof module !== 'undefined') module.exports = api; else root.Calc = api;
 })(this);
