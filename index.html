@@ -178,6 +178,14 @@ nav.tabs button.on{color:#b3472d;box-shadow:inset 0 3px 0 #b3472d}
 .link{color:#2f4e74}
 .chips button{border-radius:4px;background:#fffdf8}
 .badge{border-radius:4px}
+
+/* 消費税の表示 v0.2.0 */
+.total .taxline{margin-top:10px;padding-top:10px;border-top:1px solid rgba(255,255,255,.25);font-size:17px;color:#fff;display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
+.total .taxline b{font-size:24px;font-weight:800}
+.total .taxline span{margin-left:auto;font-size:15px;color:#c7ccd4}
+.total .taxline span b{font-size:17px;color:#fff}
+.total .taxline i{font-style:normal;font-size:12px;background:#b3472d;color:#fff;border-radius:4px;padding:2px 6px;margin-right:4px}
+.chk .a small.tx{display:block;font-size:12px;font-weight:600;color:var(--sub)}
 </style>
 </head>
 <body>
@@ -206,7 +214,7 @@ nav.tabs button.on{color:#b3472d;box-shadow:inset 0 3px 0 #b3472d}
 <script src="menu.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.1.9';
+const APP_VERSION = '0.2.0';
 const yen = n => '¥' + Math.round(n).toLocaleString('ja-JP');
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -336,6 +344,7 @@ function openCheckout() {
       <div class="big">${yen(r.total)}</div>
       <div class="sm">税抜 ${yen(r.ex)} ×1.1 → ${yen(r.gross)}${r.discount ? ' − 値引き ' + yen(r.discount) : ''}</div>
       <div class="sm">フード ${yen(r.food)} ／ ドリンク ${yen(r.drink)}</div>
+      <div class="taxline"><i>領収書用</i>うち消費税（10%） <b id="taxAmt">${yen(r.tax)}</b><span>税抜 <b id="taxEx">${yen(r.total - r.tax)}</b></span></div>
     </div>
     <div class="pay">
       <button data-pay="cash" class="${d.pay==='cash'?'on':''}">現金</button>
@@ -441,7 +450,7 @@ async function renderClose() {
         <div class="t">${hhmm(c.at)}</div>
         <div class="b">${c.guests}人・${c.cash && c.card ? '現金+カード' : c.card ? 'カード' : '現金'}${c.discount ? '・値引き' + yen(c.discount) : ''}
           <small>${esc(c.items.map(i => i.name + (i.qty > 1 ? '×' + i.qty : '')).join('、'))}${c.memo ? '／' + esc(c.memo) : ''}</small></div>
-        <div class="a">${yen(c.total)}</div>
+        <div class="a">${yen(c.total)}<small class="tx">うち税 ${yen(Calc.taxOf(c.total))}</small></div>
         ${c.status === 'void' ? '<span class="note">取消</span>' : `<button class="del" data-void="${c.id}">取消</button>`}
       </div>`).join('') : '<div class="empty">まだ会計がありません</div>'}
       <div class="note" style="margin-top:8px">直したいときは「取消」して打ち直してください。</div>
@@ -717,6 +726,8 @@ function refreshCheckoutTotals() {
   const sms = document.querySelectorAll('.total .sm');
   if (sms[1]) sms[1].textContent = `税抜 ${yen(r.ex)} ×1.1 → ${yen(r.gross)}${r.discount ? ' − 値引き ' + yen(r.discount) : ''}`;
   if (sms[2]) sms[2].textContent = `フード ${yen(r.food)} ／ ドリンク ${yen(r.drink)}`;
+  const ta = $('#taxAmt'); if (ta) ta.textContent = yen(r.tax);
+  const te = $('#taxEx'); if (te) te.textContent = yen(r.total - r.tax);
   const c = $('#commit'); if (c) c.textContent = `${yen(r.total)} で確定`;
   const cp = Math.min(Math.max(0, Math.floor(Number(S.draft.cashPart) || 0)), r.total);
   const note = document.querySelector('#cashPart')?.closest('.row')?.nextElementSibling; if (note && note.classList.contains('note')) note.textContent = `カード ${yen(r.total - cp)}`;

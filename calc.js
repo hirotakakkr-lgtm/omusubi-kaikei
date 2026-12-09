@@ -24,7 +24,10 @@
       else { dFood = Math.floor((d * food) / gross); dDrink = d - dFood; }
     }
     food -= dFood; drink -= dDrink;
-    return { exFood, exDrink, ex, gross, discount: d, total: gross - d, food, drink };
+    const total = gross - d;
+    // 領収書用：合計（税込）に含まれる消費税（10%）＝合計×10/110 の円未満切り捨て。税抜＝合計−消費税
+    const tax = Math.floor((total * 10) / 110);
+    return { exFood, exDrink, ex, gross, discount: d, total, food, drink, tax };
   }
 
   function sumDay(checks) {
@@ -58,6 +61,7 @@
     return n;
   }
 
-  const api = { calcCheck, sumDay, bizDate, countCharges };
+  const taxOf = total => Math.floor((Number(total) * 10) / 110);
+  const api = { calcCheck, sumDay, bizDate, countCharges, taxOf };
   if (typeof module !== 'undefined') module.exports = api; else root.Calc = api;
 })(this);
