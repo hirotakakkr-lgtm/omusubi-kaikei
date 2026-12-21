@@ -179,6 +179,14 @@ nav.tabs button.on{color:#b3472d;box-shadow:inset 0 3px 0 #b3472d}
 .chips button{border-radius:4px;background:#fffdf8}
 .badge{border-radius:4px}
 
+/* 本日のメニュー v0.2.2 */
+.todayhead{margin:2px 12px 2px;font-weight:800;font-size:15px}
+.kubun{margin:12px 12px 6px;font-size:13px;color:var(--sub);font-weight:700}
+.grid.today{padding-bottom:4px}
+.item.soldout{opacity:.45}
+details.rest{margin:8px 12px 120px}
+details.rest summary{padding:12px 4px;color:var(--sub);font-weight:700}
+details.rest .grid{padding:0 0 8px}
 /* 消費税の表示 v0.2.0 */
 .total .taxline{margin-top:10px;padding-top:10px;border-top:1px solid rgba(255,255,255,.25);font-size:17px;color:#fff;display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
 .total .taxline b{font-size:24px;font-weight:800}
@@ -212,9 +220,10 @@ nav.tabs button.on{color:#b3472d;box-shadow:inset 0 3px 0 #b3472d}
 
 <script src="calc.js"></script>
 <script src="menu.js"></script>
+<script src="today.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.2.1';
+const APP_VERSION = '0.2.2';
 const TAKEOUT = '（持ち帰り8%）';
 // 会計画面の税の表示（8%の品があるときは税率ごとに分ける）
 function taxLineHtml(r) {
@@ -288,14 +297,46 @@ const DB = (() => {
 const S = {
   tab: 'pos', cat: 'food',
   draft: { lines: {}, extras: [], discount: 0, guests: 1, pay: 'cash', cashPart: '', memo: '' },
-  usage: {}, closeDate: Calc.bizDate(), syncState: 'ok', lastErr: ''
+  usage: {}, closeDate: Calc.bizDate(), syncState: 'ok', lastErr: '',
+  todayCache: null, dailyKnown: {}, todayErr: ''
 };
+
+/* ---------- 本日のメニュー（シート「本日のメニュー」を読む） ---------- */
+function todayMenu() {
+  const c = S.todayCache; if (!c || !c.rows) return null;
+  const t = Today.buildToday(c.rows, Calc.bizDate().replace(/\//g, '-'), MENU, window.NAME_MAP);
+  let added = false;
+  if (t) for (const g of t.groups) for (const it of g.items) if (!it.fixed && !S.dailyKnown[it.id]) {
+    S.dailyKnown[it.id] = { id: it.id, name: it.name, cat: 'food', price: it.price }; added = true;
+  }
+  if (added) DB.kv('dailyKnown', S.dailyKnown);
+  return t;
+}
+let todayLoading = false;
+async function loadToday(force) {
+  const url = await DB.kv('menuUrl');
+  if (!url || todayLoading) return;
+  if (!force && S.todayCache && Date.now() - S.todayCache.at < 5 * 60 * 1000) return;
+  if (!navigator.onLine) { S.todayErr = '電波なし（前に読んだメニューを使っています）'; return; }
+  todayLoading = true;
+  try {
+    const res = await fetch(url + (url.includes('?') ? '&' : '?') + '_=' + Date.now(), { cache: 'no-store' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const rows = Today.parseCsv(await res.text());
+    if (!rows.length || !/日付/.test(rows[0][0] || '') || !/品名/.test(rows[0][2] || '')) throw new Error('シートの形が違います（日付・区分・品名・価格…の順か確かめてください）');
+    S.todayCache = { rows, at: Date.now() }; S.todayErr = '';
+    await DB.kv('todayCache', S.todayCache);
+    if (S.tab === 'pos' && !$('#sheet').classList.contains('show')) renderPos();
+  } catch (e) {
+    S.todayErr = '読めませんでした：' + (e.message || e) + '（前に読んだメニューを使っています）';
+  } finally { todayLoading = false; if (S.tab === 'settings') renderSettings(); }
+}
 async function saveDraft() { await DB.kv('draft', S.draft); }
 
 function draftItems() {
   const items = [];
   for (const [id, qty] of Object.entries(S.draft.lines)) {
-    const m = MENU.find(x => String(x.id) === String(id));
+    const m = MENU.find(x => String(x.id) === String(id)) || S.dailyKnown[id];
     if (m && qty > 0) items.push({ id: m.id, name: m.name, cat: m.cat, price: m.price, qty });
   }
   for (const e of S.draft.extras) if (e.qty > 0) items.push({ id: 'x:' + e.k, name: e.name, cat: e.cat, price: e.price, qty: e.qty, extra: true, ...(e.rate === 8 ? { rate: 8 } : {}) });
@@ -303,24 +344,40 @@ function draftItems() {
 }
 
 /* ---------- 画面：会計 ---------- */
+function itemBtn(m, soldOut) {
+  const q = S.draft.lines[m.id] || 0;
+  return `<button class="item${q ? ' sel' : ''}${soldOut ? ' soldout' : ''}" data-add="${esc(m.id)}">
+    <span class="n">${esc(m.name)}</span><span class="p">${soldOut ? '売り切れ・' : ''}${yen(m.price)}</span>
+    ${q ? `<span class="q">${q}</span><span class="sub" data-sub="${esc(m.id)}" role="button" aria-label="1つ減らす">−</span>` : ''}
+  </button>`;
+}
 function renderPos() {
-  const list = MENU.filter(m => m.cat === S.cat)
+  let list = MENU.filter(m => m.cat === S.cat)
     .sort((a, b) => (S.usage[b.id] || 0) - (S.usage[a.id] || 0) || a.order - b.order);
   const extrasHere = S.draft.extras.filter(e => e.cat === S.cat && e.qty > 0);
+  const t = S.cat === 'food' ? todayMenu() : null;
+  let todayHtml = '', restHtml = '';
+  if (t) {
+    const inToday = new Set(t.groups.flatMap(g => g.items.filter(i => i.fixed).map(i => String(i.id))));
+    const md = t.date.slice(5).replace('-', '/');
+    todayHtml = `<div class="todayhead">本日のメニュー（${md}${t.inherited ? 'の分を引き継ぎ' : ''}）</div>` +
+      t.groups.map(g => `<div class="kubun">${esc(g.kubun)}</div><div class="grid food today">${g.items.map(i => itemBtn(i, i.soldOut)).join('')}</div>`).join('');
+    const rest = list.filter(m => !inToday.has(String(m.id)));
+    const open = rest.some(m => S.draft.lines[m.id]);
+    restHtml = `<details class="rest"${open ? ' open' : ''}><summary>そのほかの品（本日のメニューにない固定の品 ${rest.length}）</summary><div class="grid food today">${rest.map(m => itemBtn(m)).join('')}</div></details>`;
+    list = [];
+  }
   $('#main').innerHTML = `
     <div class="seg">
       <button class="food ${S.cat==='food'?'on':''}" data-cat="food">フード</button>
       <button class="drink ${S.cat==='drink'?'on':''}" data-cat="drink">ドリンク</button>
     </div>
-    <div class="grid ${S.cat}">
-      ${list.map(m => { const q = S.draft.lines[m.id] || 0; return `
-        <button class="item${q ? ' sel' : ''}" data-add="${m.id}">
-          <span class="n">${esc(m.name)}</span><span class="p">${yen(m.price)}</span>
-          ${q ? `<span class="q">${q}</span><span class="sub" data-sub="${m.id}" role="button" aria-label="1つ減らす">−</span>` : ''}
-        </button>`; }).join('')}
+    ${todayHtml}
+    <div class="grid ${S.cat}${t ? ' today' : ''}">
+      ${list.map(m => itemBtn(m)).join('')}
       ${extrasHere.map(e => `<button class="item sel" data-addx="${e.k}"><span class="n">${esc(e.name)}</span><span class="p">${yen(e.price)}（手入力）</span><span class="q">${e.qty}</span><span class="sub" data-subx="${e.k}" role="button" aria-label="1つ減らす">−</span></button>`).join('')}
       <button class="item other" data-other="1">＋ その他（品名と金額を入力）</button>
-    </div>`;
+    </div>${restHtml}`;
   renderBar();
 }
 function renderBar() {
@@ -563,6 +620,7 @@ async function voidCheck(id) {
 async function renderSettings() {
   const url = (await DB.kv('gasUrl')) || '';
   const token = (await DB.kv('token')) || '';
+  const menuUrl = (await DB.kv('menuUrl')) || '';
   const pending = await DB.count('outbox');
   const persisted = navigator.storage && navigator.storage.persisted ? await navigator.storage.persisted() : false;
   $('#main').innerHTML = `<div class="pad">
@@ -577,6 +635,11 @@ async function renderSettings() {
       <button class="secondary" id="saveConf">保存</button>
       <button class="secondary" id="ping">接続テスト</button>
       <div class="note">URLと合言葉はこのスマホの中だけに保存されます。</div>
+    </div>
+    <div class="card"><h3>本日のメニュー（読み込み）</h3>
+      <div class="row"><label>URL</label><input type="url" id="menuUrl" value="${esc(menuUrl)}" placeholder="https://docs.google.com/spreadsheets/d/e/…/pub?…output=csv"></div>
+      <button class="secondary" id="saveMenuUrl">保存して読み込む</button>
+      <div class="note">${S.todayCache ? '最後に読んだ時刻：' + hhmm(new Date(S.todayCache.at).toISOString()) : 'まだ読んでいません'}${S.todayErr ? '<br>' + esc(S.todayErr) : ''}<br>シート「本日のメニュー」を「ウェブに公開」（CSV）したURLを入れます。フードの画面で、本日のメニューの品が上に出ます。</div>
     </div>
     <div class="card"><h3>データの保護</h3>
       <div class="note">消えにくい保存：${persisted ? '<b style="color:var(--ok)">有効</b>' : '未確定（ホーム画面に追加すると有効になりやすい）'}</div>
@@ -654,11 +717,12 @@ document.addEventListener('click', async e => {
   if (!t) return;
   const ds = t.dataset;
   if (ds.tab) { S.tab = ds.tab; if (ds.tab === 'close') S.closeDate = Calc.bizDate(); $('#main').scrollTop = 0; render(); return; }
-  if (ds.cat) { S.cat = ds.cat; renderPos(); $('#main').scrollTop = 0; return; }
+  if (ds.cat) { S.cat = ds.cat; renderPos(); $('#main').scrollTop = 0; loadToday(); return; }
   if (ds.add) { S.draft.lines[ds.add] = (S.draft.lines[ds.add] || 0) + 1; saveDraft(); renderPos(); return; }
   if (ds.addx) { const x = S.draft.extras.find(v => v.k === ds.addx); if (x) x.qty++; saveDraft(); renderPos(); return; }
   if (ds.other) { $('#sheet').dataset.ocat = S.cat; $('#sheet').dataset.orate = '10'; openOther(); return; }
   if (t.id === 'barGo') { openCheckout(); return; }
+  if (t.id === 'saveMenuUrl') { await DB.kv('menuUrl', $('#menuUrl').value.trim()); toast('保存しました。読み込みます'); await loadToday(true); toast(S.todayErr ? '本日のメニューを読めませんでした' : '本日のメニューを読み込みました'); return; }
   if (ds.closeSheet !== undefined || t.hasAttribute('data-close-sheet')) { showSheet(false); render(); return; }
   if (ds.inc || ds.dec) {
     const id = ds.inc || ds.dec, d = ds.inc ? 1 : -1;
@@ -761,6 +825,8 @@ $('#sheetBg').addEventListener('click', () => { showSheet(false); render(); });
   const d = await DB.kv('draft'); if (d) S.draft = Object.assign(S.draft, d);
   S.usage = (await DB.kv('usage')) || {};
   S.custom = (await DB.kv('custom')) || [];
+  S.todayCache = (await DB.kv('todayCache')) || null;
+  S.dailyKnown = (await DB.kv('dailyKnown')) || {};
   // 設定リンク（#setup?u=...&t=...）を開いたら、送信先と合言葉を自動で保存する
   if (location.hash.startsWith('#setup')) {
     const q = new URLSearchParams(location.hash.slice(location.hash.indexOf('?') + 1));
@@ -769,9 +835,9 @@ $('#sheetBg').addEventListener('click', () => { showSheet(false); render(); });
   }
   if (navigator.storage && navigator.storage.persist) { try { await navigator.storage.persist(); } catch (_) {} }
   render(); refreshHeader();
-  syncSoon(1500);
+  syncSoon(1500); loadToday(true);
   window.addEventListener('online', () => syncSoon(500));
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { syncSoon(500); refreshHeader(); } });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { syncSoon(500); refreshHeader(); loadToday(); } });
   setInterval(syncNow, 60 * 1000);
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     try { await navigator.serviceWorker.register('sw.js'); } catch (_) {}
