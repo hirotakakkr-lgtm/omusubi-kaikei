@@ -214,7 +214,18 @@ nav.tabs button.on{color:#b3472d;box-shadow:inset 0 3px 0 #b3472d}
 <script src="menu.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.2.0';
+const APP_VERSION = '0.2.1';
+const TAKEOUT = '（持ち帰り8%）';
+// 会計画面の税の表示（8%の品があるときは税率ごとに分ける）
+function taxLineHtml(r) {
+  if (!r.total8) return `<i>領収書用</i>うち消費税（10%） <b id="taxAmt">${yen(r.tax)}</b><span>税抜 <b id="taxEx">${yen(r.total - r.tax)}</b></span>`;
+  const row = (lab, t, x) => `<div style="display:flex;width:100%;gap:6px;align-items:baseline">${lab} ${yen(t)}<span>うち消費税 <b>${yen(x)}</b></span></div>`;
+  return `<i>領収書用</i>税率ごと（※は持ち帰り8%）${(r.total10 ? row('10%対象', r.total10, r.tax10) : '') + row('※8%対象', r.total8, r.tax8)}<div style="display:flex;width:100%;gap:6px">消費税の合計 <b id="taxAmt">${yen(r.tax)}</b><span>税抜 <b id="taxEx">${yen(r.total - r.tax)}</b></span></div>`;
+}
+function grossLine(r) {
+  const base = r.ex8 ? `10%対象 税抜 ${yen(r.ex10)} → ${yen(r.gross10)}／8%対象 税抜 ${yen(r.ex8)} → ${yen(r.gross8)}` : `税抜 ${yen(r.ex)} ×1.1 → ${yen(r.gross)}`;
+  return base + (r.discount ? ' − 値引き ' + yen(r.discount) : '');
+}
 const yen = n => '¥' + Math.round(n).toLocaleString('ja-JP');
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -287,7 +298,7 @@ function draftItems() {
     const m = MENU.find(x => String(x.id) === String(id));
     if (m && qty > 0) items.push({ id: m.id, name: m.name, cat: m.cat, price: m.price, qty });
   }
-  for (const e of S.draft.extras) if (e.qty > 0) items.push({ id: 'x:' + e.k, name: e.name, cat: e.cat, price: e.price, qty: e.qty, extra: true });
+  for (const e of S.draft.extras) if (e.qty > 0) items.push({ id: 'x:' + e.k, name: e.name, cat: e.cat, price: e.price, qty: e.qty, extra: true, ...(e.rate === 8 ? { rate: 8 } : {}) });
   return items;
 }
 
@@ -335,16 +346,16 @@ function openCheckout() {
     </div>
     <div class="lines">
       ${items.map(it => `<div class="line">
-        <div class="nm">${esc(it.name)}<small>${it.cat==='food'?'フード':'ドリンク'}・${yen(it.price)}</small></div>
+        <div class="nm">${esc(it.name)}<small>${it.cat==='food'?'フード':'ドリンク'}・${yen(it.price)}${it.rate === 8 ? '・税8%' : ''}</small></div>
         <div class="step"><button data-dec="${it.id}">−</button><span>${it.qty}</span><button data-inc="${it.id}">＋</button></div>
       </div>`).join('')}
     </div>
     <div class="total">
       <div class="sm">お会計（税込）</div>
       <div class="big">${yen(r.total)}</div>
-      <div class="sm">税抜 ${yen(r.ex)} ×1.1 → ${yen(r.gross)}${r.discount ? ' − 値引き ' + yen(r.discount) : ''}</div>
+      <div class="sm" id="grossLine">${grossLine(r)}</div>
       <div class="sm">フード ${yen(r.food)} ／ ドリンク ${yen(r.drink)}</div>
-      <div class="taxline"><i>領収書用</i>うち消費税（10%） <b id="taxAmt">${yen(r.tax)}</b><span>税抜 <b id="taxEx">${yen(r.total - r.tax)}</b></span></div>
+      <div class="taxline" id="taxLine">${taxLineHtml(r)}</div>
     </div>
     <div class="pay">
       <button data-pay="cash" class="${d.pay==='cash'?'on':''}">現金</button>
@@ -377,8 +388,9 @@ async function commitCheck() {
   const now = new Date();
   const check = {
     id: uid(), date: Calc.bizDate(now), at: now.toISOString(), guests: d.guests,
-    items: items.map(({ id, name, cat, price, qty }) => ({ id, name, cat, price, qty })),
+    items: items.map(({ id, name, cat, price, qty, rate }) => ({ id, name, cat, price, qty, ...(rate === 8 ? { rate: 8 } : {}) })),
     exFood: r.exFood, exDrink: r.exDrink, discount: r.discount, total: r.total, food: r.food, drink: r.drink,
+    ...(r.total8 ? { total10: r.total10, total8: r.total8, tax10: r.tax10, tax8: r.tax8 } : {}),
     cash, card, memo: d.memo || '', status: 'ok', rev: 1, appVersion: APP_VERSION
   };
   await DB.saveWithOutbox('checks', check, 'check:' + check.id, { kind: 'check', ...check });
@@ -394,6 +406,7 @@ async function commitCheck() {
 
 function openOther() {
   const cat = $('#sheet').dataset.ocat || S.cat;
+  const orate = Number($('#sheet').dataset.orate) === 8 ? 8 : 10;
   const cands = (S.custom || []).filter(c => c.cat === cat).sort((a, b) => b.count - a.count || b.last.localeCompare(a.last));
   $('#sheet').innerHTML = `
     <h2>その他の品 <button class="x" data-close-sheet>閉じる</button></h2>
@@ -404,21 +417,29 @@ function openOther() {
     ${cands.length ? `<div class="card"><h3>前に入れた品（押すと追加）</h3><div class="chips">
       ${cands.map(c => `<span class="cand"><button data-cand="${esc(c.key)}">${esc(c.name)} ${yen(c.price)}</button><button class="candx" data-candx="${esc(c.key)}" aria-label="候補から外す">×</button></span>`).join('')}
     </div></div>` : ''}
+    <div class="pay">
+      <button data-orate="10" class="${orate===10?'on':''}">店内（10%）</button>
+      <button data-orate="8" class="${orate===8?'on':''}">持ち帰り（8%）</button>
+    </div>
+    ${orate === 8 ? `<div class="note"><b>持ち帰り（8%）</b>で追加します。品名の後ろに「${TAKEOUT}」が付きます。お酒は持ち帰りでも10%なので、こちらにしないでください。</div>` : ''}
     <div class="note">新しい品は、品名と<b>税抜</b>の金額を入れてください。一度入れた品は次から上の候補に出ます。</div>
     <div class="row"><label>品名</label><input type="text" id="oName" placeholder="例：ヒラメ刺身"></div>
     <div class="row"><label>税抜の円</label><input type="number" inputmode="numeric" id="oPrice" placeholder="例：980"></div>
     <button class="primary" id="oAdd">追加</button>`;
   $('#sheet').dataset.ocat = cat;
+  $('#sheet').dataset.orate = orate;
   showSheet(true);
 }
 const customKey = (name, price, cat) => cat + '|' + name + '|' + price;
-async function addExtra(name, price, cat) {
-  const ex = S.draft.extras.find(e => e.name === name && e.price === price && e.cat === cat);
-  if (ex) ex.qty++; else S.draft.extras.push({ k: uid().slice(0, 8), name, price, cat, qty: 1 });
+async function addExtra(name, price, cat, rate) {
+  rate = Number(rate) === 8 ? 8 : 10;
+  if (rate === 8 && !name.includes(TAKEOUT)) name = name + TAKEOUT;   // 受け箱の品目でも8%と分かるように
+  const ex = S.draft.extras.find(e => e.name === name && e.price === price && e.cat === cat && (e.rate || 10) === rate);
+  if (ex) ex.qty++; else S.draft.extras.push({ k: uid().slice(0, 8), name, price, cat, qty: 1, ...(rate === 8 ? { rate: 8 } : {}) });
   const key = customKey(name, price, cat);
   const c = (S.custom || []).find(x => x.key === key);
   if (c) { c.count++; c.last = new Date().toISOString(); }
-  else S.custom = [...(S.custom || []), { key, name, price, cat, count: 1, last: new Date().toISOString() }];
+  else S.custom = [...(S.custom || []), { key, name, price, cat, count: 1, last: new Date().toISOString(), ...(rate === 8 ? { rate: 8 } : {}) }];
   await DB.kv('custom', S.custom);
   await saveDraft();
   showSheet(false); S.cat = cat; render();
@@ -450,7 +471,7 @@ async function renderClose() {
         <div class="t">${hhmm(c.at)}</div>
         <div class="b">${c.guests}人・${c.cash && c.card ? '現金+カード' : c.card ? 'カード' : '現金'}${c.discount ? '・値引き' + yen(c.discount) : ''}
           <small>${esc(c.items.map(i => i.name + (i.qty > 1 ? '×' + i.qty : '')).join('、'))}${c.memo ? '／' + esc(c.memo) : ''}</small></div>
-        <div class="a">${yen(c.total)}<small class="tx">うち税 ${yen(Calc.taxOf(c.total))}</small></div>
+        <div class="a">${yen(c.total)}<small class="tx">うち税 ${yen(Calc.taxOf(c.total, c))}${Number(c.total8) > 0 ? '（8%対象 ' + yen(c.total8) + '）' : ''}</small></div>
         ${c.status === 'void' ? '<span class="note">取消</span>' : `<button class="del" data-void="${c.id}">取消</button>`}
       </div>`).join('') : '<div class="empty">まだ会計がありません</div>'}
       <div class="note" style="margin-top:8px">直したいときは「取消」して打ち直してください。</div>
@@ -636,7 +657,7 @@ document.addEventListener('click', async e => {
   if (ds.cat) { S.cat = ds.cat; renderPos(); $('#main').scrollTop = 0; return; }
   if (ds.add) { S.draft.lines[ds.add] = (S.draft.lines[ds.add] || 0) + 1; saveDraft(); renderPos(); return; }
   if (ds.addx) { const x = S.draft.extras.find(v => v.k === ds.addx); if (x) x.qty++; saveDraft(); renderPos(); return; }
-  if (ds.other) { $('#sheet').dataset.ocat = S.cat; openOther(); return; }
+  if (ds.other) { $('#sheet').dataset.ocat = S.cat; $('#sheet').dataset.orate = '10'; openOther(); return; }
   if (t.id === 'barGo') { openCheckout(); return; }
   if (ds.closeSheet !== undefined || t.hasAttribute('data-close-sheet')) { showSheet(false); render(); return; }
   if (ds.inc || ds.dec) {
@@ -650,7 +671,8 @@ document.addEventListener('click', async e => {
   if (ds.g) { S.draft.guests = Math.max(1, S.draft.guests + Number(ds.g)); await saveDraft(); openCheckout(); return; }
   if (ds.pay) { S.draft.pay = ds.pay; await saveDraft(); openCheckout(); return; }
   if (ds.ocat) { $('#sheet').dataset.ocat = ds.ocat; openOther(); return; }
-  if (ds.cand) { const c = (S.custom || []).find(x => x.key === ds.cand); if (c) await addExtra(c.name, c.price, c.cat); return; }
+  if (ds.orate) { $('#sheet').dataset.orate = ds.orate; openOther(); return; }
+  if (ds.cand) { const c = (S.custom || []).find(x => x.key === ds.cand); if (c) await addExtra(c.name, c.price, c.cat, c.rate || (c.name.includes(TAKEOUT) ? 8 : 10)); return; }
   if (ds.candx) {
     const c = (S.custom || []).find(x => x.key === ds.candx); if (!c) return;
     if (!confirm(`「${c.name} ${yen(c.price)}」を候補から外します。よろしいですか？\n（これまでの会計の記録は消えません）`)) return;
@@ -659,7 +681,7 @@ document.addEventListener('click', async e => {
   if (t.id === 'oAdd') {
     const name = $('#oName').value.trim(), price = Math.floor(Number($('#oPrice').value));
     if (!name || !(price > 0)) { toast('品名と金額を入れてください'); return; }
-    await addExtra(name, price, $('#sheet').dataset.ocat || S.cat); return;
+    await addExtra(name, price, $('#sheet').dataset.ocat || S.cat, $('#sheet').dataset.orate); return;
   }
   if (t.id === 'commit') { t.disabled = true; await commitCheck(); return; }
   if (t.id === 'clearDraft') {
@@ -724,10 +746,9 @@ function refreshCheckoutTotals() {
   const r = Calc.calcCheck(draftItems(), S.draft.discount);
   const big = document.querySelector('.total .big'); if (big) big.textContent = yen(r.total);
   const sms = document.querySelectorAll('.total .sm');
-  if (sms[1]) sms[1].textContent = `税抜 ${yen(r.ex)} ×1.1 → ${yen(r.gross)}${r.discount ? ' − 値引き ' + yen(r.discount) : ''}`;
+  const gl = $('#grossLine'); if (gl) gl.textContent = grossLine(r);
   if (sms[2]) sms[2].textContent = `フード ${yen(r.food)} ／ ドリンク ${yen(r.drink)}`;
-  const ta = $('#taxAmt'); if (ta) ta.textContent = yen(r.tax);
-  const te = $('#taxEx'); if (te) te.textContent = yen(r.total - r.tax);
+  const tl = $('#taxLine'); if (tl) tl.innerHTML = taxLineHtml(r);
   const c = $('#commit'); if (c) c.textContent = `${yen(r.total)} で確定`;
   const cp = Math.min(Math.max(0, Math.floor(Number(S.draft.cashPart) || 0)), r.total);
   const note = document.querySelector('#cashPart')?.closest('.row')?.nextElementSibling; if (note && note.classList.contains('note')) note.textContent = `カード ${yen(r.total - cp)}`;
