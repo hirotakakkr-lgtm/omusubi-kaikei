@@ -223,7 +223,7 @@ details.rest .grid{padding:0 0 8px}
 <script src="today.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.2.3';
+const APP_VERSION = '0.2.4';
 const TAKEOUT = '（持ち帰り8%）';
 // 会計画面の税の表示（8%の品があるときは税率ごとに分ける）
 function taxLineHtml(r) {
@@ -313,8 +313,10 @@ function todayMenu() {
   return t;
 }
 let todayLoading = false;
+// シート「本日のメニュー」はリンクを知っている全員が見られる設定なので、このURLでCSVが読める（2026-12-21 確認）
+const DEFAULT_MENU_URL = 'https://docs.google.com/spreadsheets/d/1XUcU0D3sawk2Kik4EzXrj_q4baK7tZb9zzcZfiRBW2M/export?format=csv&gid=0';
 async function loadToday(force) {
-  const url = await DB.kv('menuUrl');
+  const url = (await DB.kv('menuUrl')) || DEFAULT_MENU_URL;
   if (!url || todayLoading) return;
   if (!force && S.todayCache && Date.now() - S.todayCache.at < 5 * 60 * 1000) return;
   if (!navigator.onLine) { S.todayErr = '電波なし（前に読んだメニューを使っています）'; return; }
@@ -620,7 +622,7 @@ async function voidCheck(id) {
 async function renderSettings() {
   const url = (await DB.kv('gasUrl')) || '';
   const token = (await DB.kv('token')) || '';
-  const menuUrl = (await DB.kv('menuUrl')) || '';
+  const menuUrl = (await DB.kv('menuUrl')) || DEFAULT_MENU_URL;
   const pending = await DB.count('outbox');
   const persisted = navigator.storage && navigator.storage.persisted ? await navigator.storage.persisted() : false;
   $('#main').innerHTML = `<div class="pad">
@@ -639,7 +641,7 @@ async function renderSettings() {
     <div class="card"><h3>本日のメニュー（読み込み）</h3>
       <div class="row"><label>URL</label><input type="url" id="menuUrl" value="${esc(menuUrl)}" placeholder="https://docs.google.com/spreadsheets/d/e/…/pub?…output=csv"></div>
       <button class="secondary" id="saveMenuUrl">保存して読み込む</button>
-      <div class="note">${S.todayCache ? '最後に読んだ時刻：' + hhmm(new Date(S.todayCache.at).toISOString()) : 'まだ読んでいません'}${S.todayErr ? '<br>' + esc(S.todayErr) : ''}<br>シート「本日のメニュー」を「ウェブに公開」（CSV）したURLを入れます。フードの画面で、本日のメニューの品が上に出ます。</div>
+      <div class="note">${S.todayCache ? '最後に読んだ時刻：' + hhmm(new Date(S.todayCache.at).toISOString()) : 'まだ読んでいません'}${S.todayErr ? '<br>' + esc(S.todayErr) : ''}<br>最初からシート「本日のメニュー」のURLが入っています。ふだんは触らなくて大丈夫です。フードの画面で、本日のメニューの品が上に出ます。</div>
     </div>
     <div class="card"><h3>データの保護</h3>
       <div class="note">消えにくい保存：${persisted ? '<b style="color:var(--ok)">有効</b>' : '未確定（ホーム画面に追加すると有効になりやすい）'}</div>
