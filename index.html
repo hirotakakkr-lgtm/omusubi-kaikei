@@ -236,7 +236,7 @@ details.rest .grid{padding:0 0 8px}
 <script src="zaiko.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.3.0';
+const APP_VERSION = '0.3.1';
 const TAKEOUT = '（持ち帰り8%）';
 // 会計画面の税の表示（8%の品があるときは税率ごとに分ける）
 function taxLineHtml(r) {
@@ -381,6 +381,17 @@ function renderPos() {
     const open = rest.some(m => S.draft.lines[m.id]);
     restHtml = `<details class="rest"${open ? ' open' : ''}><summary>そのほかの品（本日のメニューにない固定の品 ${rest.length}）</summary><div class="grid food today">${rest.map(m => itemBtn(m)).join('')}</div></details>`;
     list = [];
+  }
+  if (S.cat === 'drink' && window.DRINK_GROUPS) {
+    const byId = new Map(list.map(m => [m.id, m]));
+    const used = new Set();
+    todayHtml = DRINK_GROUPS.map(([g, ids]) => {
+      const its = ids.map(id => byId.get(id)).filter(Boolean);
+      its.forEach(m => used.add(m.id));
+      return its.length ? `<div class="kubun">${esc(g)}</div><div class="grid drink">${its.map(m => itemBtn(m)).join('')}</div>` : '';
+    }).join('');
+    list = list.filter(m => !used.has(m.id));
+    if (list.length || extrasHere.length) todayHtml += `<div class="kubun">そのほか</div>`;
   }
   $('#main').innerHTML = `
     <div class="seg">
