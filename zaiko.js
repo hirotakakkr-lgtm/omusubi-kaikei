@@ -1,10 +1,10 @@
-// 在庫の画面（v0.3.0）／買い物リスト（v0.4.0）
+// 在庫の画面（v0.3.0）／買い物リスト（v0.4.0）／信号一覧（v0.5.0）
 // 今の在庫はシート「おむすび 在庫」の受け口（Apps Script）から読む。
 // 炊いた・棚卸し・捨てた は、このスマホの送信待ち（kv: zaikoQueue）に入れてから受け口へ送る。
 // 売上の受け箱・送信待ち（outbox）とは別にしてある。在庫の送信が止まっても会計の送信は止まらない。
 'use strict';
 const Zaiko = (() => {
-  const Z = { items: null, at: null, err: '', loading: false, queue: [], ready: false, sending: false, filter: '',
+  const Z = { items: null, at: null, err: '', loading: false, queue: [], ready: false, sending: false, filter: '', view: 'signal', q: '',
     shop: { off: {}, pin: {}, extra: [] } };
   const PLACE_ORDER = ['リーチイン右', '台下冷蔵庫', '台下冷凍庫', '予備冷凍庫', '作業台下'];
   const placeRank = p => { const i = PLACE_ORDER.findIndex(x => (p || '').startsWith(x)); return i < 0 ? 99 : i; };
@@ -14,6 +14,7 @@ const Zaiko = (() => {
   async function init() {
     if (Z.ready) return;
     Z.queue = (await DB.kv('zaikoQueue')) || [];
+    Z.view = (await DB.kv('zaikoView')) || 'signal';
     const c = await DB.kv('zaikoCache'); if (c) { Z.items = c.items; Z.at = c.at; }
     Z.shop = Object.assign({ off: {}, pin: {}, extra: [] }, (await DB.kv('shopList')) || {});
     Z.ready = true; badge();
@@ -27,6 +28,10 @@ const Zaiko = (() => {
   const NOT_BUY = n => n.includes('炊飯済み'); // 炊いたご飯は買わない（上の「ご飯」で見る）
   const isLow = i => i.low !== null && i.low !== undefined && i.qty <= i.low;
   const isNear = i => i.low !== null && i.low !== undefined && i.qty > i.low && i.qty <= i.low * 1.5;
+  // 信号：red 少ない／yellow もうすぐ／green 足りている／none 目安なし
+  const sig = i => i.low === null || i.low === undefined || i.low === '' ? 'none' : isLow(i) ? 'red' : isNear(i) ? 'yellow' : 'green';
+  const SIG = [['red', '少ない', '🔴', '少ない'], ['yellow', 'もうすぐ少ない', '🟡', 'もうすぐ'], ['green', '足りている', '🟢', '足りる'], ['none', '目安なし', '⚪', '目安なし']];
+  const ratio = i => i.low > 0 ? i.qty / i.low : (i.qty > 0 ? 9 : 0);
   function shopItems() {
     const items = Z.items || [];
     for (const n of Object.keys(Z.shop.off)) { const it = items.find(i => i.name === n); if (!it || !isLow(it)) delete Z.shop.off[n]; }
@@ -117,6 +122,14 @@ const Zaiko = (() => {
       <div class="zk-q${isLow(it) ? ' low' : ''}">${fmt(it.qty)}<small>${esc(it.unit)}</small></div>
       <button class="zk-b" data-zk="bought" data-n="${idx(it)}">買った</button><button class="zk-x" data-zk="shopOff" data-name="${esc(it.name)}">外す</button></div>`;
     const set = url && token;
+    const bar = it => { const k = sig(it); if (k === 'none') return ''; const w = Math.max(2, Math.min(ratio(it), 2) / 2 * 100); return `<div class="zk-bar"><i class="${k}" style="width:${w}%"></i><b></b></div>`; };
+    const sline = ([n, it]) => `<div class="zk-row" data-zkname="${esc(it.name)}"><div class="zk-nm">${esc(it.name)}<small>${esc(it.place || '置き場所 未確認')}${sig(it) !== 'none' ? `　目安 ${fmt(it.low)}${esc(it.unit)}` : ''}</small>${bar(it)}</div>
+      <div class="zk-q ${sig(it)}">${fmt(it.qty)}<small>${esc(it.unit)}</small></div>
+      <button class="zk-b" data-zk="count" data-n="${n}">数えた</button></div>`;
+    const pool = [...items.entries()].filter(([, it]) => !f || (it.place || '置き場所 未確認') === f);
+    const cnt = {}; for (const [k] of SIG) cnt[k] = pool.filter(([, it]) => sig(it) === k).length;
+    const signalHtml = `<div class="zk-sig">${SIG.map(([k, , e, sl]) => `<div class="${k}"><b>${cnt[k]}</b><span>${e} ${sl}</span></div>`).join('')}</div>` +
+      SIG.filter(([k]) => cnt[k]).map(([k, l, e]) => `<div class="card zk-place zk-s-${k}"><h3>${e} ${l}（${cnt[k]}）</h3>${pool.filter(([, it]) => sig(it) === k).sort((a, b) => ratio(a[1]) - ratio(b[1]) || a[1].name.localeCompare(b[1].name, 'ja')).map(sline).join('')}${k === 'none' ? '<div class="note">「少ない目安」が入っていないので、少なくなっても知らせられません。在庫シートの「少ない目安」に数を入れてください。</div>' : ''}</div>`).join('');
     $('#main').innerHTML = `<div class="pad">
       ${!set ? `<div class="card"><h3>はじめに</h3><div class="note">この画面のいちばん下の「在庫の送り先」に、URLと合言葉を入れてください。</div></div>` : ''}
       <div class="zk-sum">
@@ -140,8 +153,9 @@ const Zaiko = (() => {
       </div>
       <button class="secondary" data-zk="reload" style="margin:0 0 12px">読み直す</button>
       <input id="zkSearch" class="zk-search" type="search" placeholder="品目をさがす">
+      <div class="zk-seg"><button data-zk="view" data-v="signal" class="${Z.view === 'signal' ? 'on' : ''}">信号で見る</button><button data-zk="view" data-v="place" class="${Z.view === 'place' ? 'on' : ''}">置き場所で見る</button></div>
       <div class="zk-filter">${['', ...places].map(p => `<button data-zk="filter" data-p="${esc(p)}" class="${p === f ? 'on' : ''}">${p ? esc(p) : 'ぜんぶ'}</button>`).join('')}</div>
-      ${places.filter(p => !f || p === f).map(p => `<div class="card zk-place"><h3>${esc(p)}</h3>${groups[p].map(line).join('')}</div>`).join('')}
+      ${Z.view === 'signal' ? signalHtml : places.filter(p => !f || p === f).map(p => `<div class="card zk-place"><h3>${esc(p)}</h3>${groups[p].map(line).join('')}</div>`).join('')}
       <details class="card"${set ? '' : ' open'}><summary><h3 style="display:inline">在庫の送り先（最初に1回だけ設定）</h3></summary>
         <div class="row"><label>URL</label><input type="url" id="zkUrl" value="${esc(url)}" placeholder="https://script.google.com/macros/s/…/exec"></div>
         <div class="row"><label>合言葉</label><input type="password" id="zkToken" value="${esc(token)}"></div>
@@ -150,14 +164,17 @@ const Zaiko = (() => {
       </details>
     </div>`;
     const sq = $('#zkSearch');
-    sq.oninput = () => {
-      const q = sq.value.trim();
+    const apply = () => {
+      const q = Z.q || '';
       document.querySelectorAll('.zk-place').forEach(c => {
         let any = false;
         c.querySelectorAll('.zk-row').forEach(r => { const hit = !q || r.dataset.zkname.includes(q); r.style.display = hit ? '' : 'none'; any = any || hit; });
         c.style.display = any ? '' : 'none';
       });
     };
+    sq.value = Z.q || '';
+    sq.oninput = () => { Z.q = sq.value.trim(); apply(); };
+    apply();
     badge();
     load(false);
   }
@@ -177,6 +194,7 @@ const Zaiko = (() => {
     const ds = t.dataset, a = ds.zk;
     if (a === 'reload') { await send(); await load(true); return; }
     if (a === 'filter') { Z.filter = ds.p || ''; render(); return; }
+    if (a === 'view') { Z.view = ds.v; await DB.kv('zaikoView', Z.view); render(); return; }
     if (a === 'count') { openCount(Number(ds.n)); return; }
     if (a === 'bought') { openCount(Number(ds.n), true); return; }
     if (a === 'shopOff') { const it = (Z.items || []).find(i => i.name === ds.name); if (Z.shop.pin[ds.name]) delete Z.shop.pin[ds.name]; if (it && isLow(it)) Z.shop.off[ds.name] = true; await saveShop(); render(); return; }
