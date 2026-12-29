@@ -1,10 +1,10 @@
-// 在庫の画面（v0.3.0）／買い物リスト（v0.4.0）／信号一覧（v0.5.0）／最後に数えた日（v0.5.1）
+// 在庫の画面（v0.3.0）／買い物リスト（v0.4.0）／信号一覧（v0.5.0）／最後に数えた日（v0.5.1）／あと何日もつか（v0.5.2）
 // 今の在庫はシート「おむすび 在庫」の受け口（Apps Script）から読む。
 // 炊いた・棚卸し・捨てた は、このスマホの送信待ち（kv: zaikoQueue）に入れてから受け口へ送る。
 // 売上の受け箱・送信待ち（outbox）とは別にしてある。在庫の送信が止まっても会計の送信は止まらない。
 'use strict';
 const Zaiko = (() => {
-  const Z = { items: null, at: null, err: '', loading: false, queue: [], ready: false, sending: false, filter: '', view: 'signal', q: '', counted: {}, stale: false,
+  const Z = { items: null, at: null, err: '', loading: false, queue: [], ready: false, sending: false, filter: '', view: 'signal', q: '', counted: {}, stale: false, hist: {},
     shop: { off: {}, pin: {}, extra: [] } };
   const PLACE_ORDER = ['リーチイン右', '台下冷蔵庫', '台下冷凍庫', '予備冷凍庫', '作業台下'];
   const placeRank = p => { const i = PLACE_ORDER.findIndex(x => (p || '').startsWith(x)); return i < 0 ? 99 : i; };
@@ -16,6 +16,7 @@ const Zaiko = (() => {
     Z.queue = (await DB.kv('zaikoQueue')) || [];
     Z.view = (await DB.kv('zaikoView')) || 'signal';
     Z.counted = (await DB.kv('zaikoCounted')) || {};
+    Z.hist = (await DB.kv('zaikoHist')) || {};
     const c = await DB.kv('zaikoCache'); if (c) { Z.items = c.items; Z.at = c.at; }
     Z.shop = Object.assign({ off: {}, pin: {}, extra: [] }, (await DB.kv('shopList')) || {});
     Z.ready = true; badge();
@@ -51,6 +52,34 @@ const Zaiko = (() => {
     const d = daysAgo(t), txt = d <= 0 ? '今日数えた' : d === 1 ? '昨日数えた' : `${d}日前に数えた`;
     return `<span class="zk-c${d >= STALE_DAYS ? ' stale' : ''}">${txt}${d >= STALE_DAYS ? '（そろそろ数える）' : ''}</span>`;
   }
+  // あと何日もつか：シートから読んだ数をこのスマホに記録しておき、減った分だけを足して1日あたりの量を出す。
+  // 増えた分（仕入れ）は数えない。受け口が perDay（1日に使う量）を返せばそれを使う。
+  const HIST_DAYS = 21, MIN_SPAN = 2;
+  async function record(items, at) {
+    const t = new Date(at || Date.now()).getTime(), cut = t - HIST_DAYS * 86400000;
+    for (const i of items) {
+      const h = (Z.hist[i.name] || []).filter(e => e[0] >= cut);
+      const last = h[h.length - 1];
+      if (!last || last[1] !== i.qty) h.push([t, i.qty]);
+      Z.hist[i.name] = h;
+    }
+    for (const n of Object.keys(Z.hist)) if (!items.some(i => i.name === n)) delete Z.hist[n];
+    await DB.kv('zaikoHist', Z.hist);
+  }
+  function perDay(i) {
+    if (i.perDay > 0) return Number(i.perDay);
+    const h = Z.hist[i.name]; if (!h || h.length < 2) return null;
+    const span = (Date.now() - h[0][0]) / 86400000; if (span < MIN_SPAN) return null;
+    let used = 0; for (let k = 1; k < h.length; k++) if (h[k][1] < h[k - 1][1]) used += h[k - 1][1] - h[k][1];
+    return used > 0 ? used / span : null;
+  }
+  function daysLeft(i) { const r = perDay(i); return r ? Math.max(0, i.qty) / r : null; }
+  function leftLabel(i) {
+    const d = daysLeft(i);
+    if (d === null) return '<span class="zk-d none">あと何日：記録中</span>';
+    const n = Math.floor(d), cls = n <= 2 ? ' red' : n <= 5 ? ' yellow' : '';
+    return `<span class="zk-d${cls}">${n < 1 ? '今日でなくなりそう' : `あと約${n > 60 ? '60日以上' : n + '日'}`}（1日 約${fmt(perDay(i))}${esc(i.unit)}）</span>`;
+  }
   const ratio = i => i.low > 0 ? i.qty / i.low : (i.qty > 0 ? 9 : 0);
   function shopItems() {
     const items = Z.items || [];
@@ -60,7 +89,7 @@ const Zaiko = (() => {
   function shopText() {
     const list = shopItems();
     const head = `買い物リスト（${Z.at ? '在庫 ' + new Date(Z.at).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' 時点' : '在庫 未読込'}）`;
-    const lines = list.map(i => `・${i.name}　いま ${fmt(i.qty)}${i.unit}${i.low !== null && i.low !== undefined ? `（目安 ${fmt(i.low)}${i.unit}）` : ''}`);
+    const lines = list.map(i => { const d = daysLeft(i); return `・${i.name}　いま ${fmt(i.qty)}${i.unit}${i.low !== null && i.low !== undefined ? `（目安 ${fmt(i.low)}${i.unit}）` : ''}${d !== null ? `　あと約${Math.floor(d)}日` : ''}`; });
     for (const x of Z.shop.extra) lines.push(`・${x.name}`);
     return lines.length ? head + '\n' + lines.join('\n') : head + '\n（いま買う物はありません）';
   }
@@ -96,6 +125,7 @@ const Zaiko = (() => {
       const j = await res.json();
       if (!j.ok) throw new Error(j.error || '受け口がエラーを返しました');
       Z.items = j.items; Z.at = j.at; Z.err = '';
+      await record(j.items, j.at);
       for (const r of Z.queue) applyLocal(r); // まだ届いていない分を足して見せる
       await DB.kv('zaikoCache', { items: j.items, at: j.at });
     } catch (e) { Z.err = '読めませんでした：' + (e.message || e); }
@@ -135,7 +165,7 @@ const Zaiko = (() => {
     const places = Object.keys(groups).sort((a, b) => placeRank(a) - placeRank(b) || a.localeCompare(b, 'ja'));
     const f = Z.filter;
     const idx = it => items.indexOf(it);
-    const line = ([n, it]) => `<div class="zk-row" data-zkname="${esc(it.name)}"><div class="zk-nm">${esc(it.name)}${it.stock2 ? `<small>ストック：${esc(it.stock2)}</small>` : ''}<small>${countedLabel(it)}</small></div>
+    const line = ([n, it]) => `<div class="zk-row" data-zkname="${esc(it.name)}"><div class="zk-nm">${esc(it.name)}${it.stock2 ? `<small>ストック：${esc(it.stock2)}</small>` : ''}<small>${countedLabel(it)}</small><small>${leftLabel(it)}</small></div>
       <div class="zk-q${isLow(it) ? ' low' : ''}">${fmt(it.qty)}<small>${esc(it.unit)}</small></div>
       <button class="zk-b" data-zk="count" data-n="${n}">数えた</button></div>`;
     const shopRow = it => `<div class="zk-row"><div class="zk-nm">${esc(it.name)}<small>${esc(it.place || '')}${it.low !== null && it.low !== undefined ? `　目安 ${fmt(it.low)}${esc(it.unit)}` : ''}</small></div>
@@ -143,7 +173,7 @@ const Zaiko = (() => {
       <button class="zk-b" data-zk="bought" data-n="${idx(it)}">買った</button><button class="zk-x" data-zk="shopOff" data-name="${esc(it.name)}">外す</button></div>`;
     const set = url && token;
     const bar = it => { const k = sig(it); if (k === 'none') return ''; const w = Math.max(2, Math.min(ratio(it), 2) / 2 * 100); return `<div class="zk-bar"><i class="${k}" style="width:${w}%"></i><b></b></div>`; };
-    const sline = ([n, it]) => `<div class="zk-row" data-zkname="${esc(it.name)}"><div class="zk-nm">${esc(it.name)}<small>${esc(it.place || '置き場所 未確認')}${sig(it) !== 'none' ? `　目安 ${fmt(it.low)}${esc(it.unit)}` : ''}</small><small>${countedLabel(it)}</small>${bar(it)}</div>
+    const sline = ([n, it]) => `<div class="zk-row" data-zkname="${esc(it.name)}"><div class="zk-nm">${esc(it.name)}<small>${esc(it.place || '置き場所 未確認')}${sig(it) !== 'none' ? `　目安 ${fmt(it.low)}${esc(it.unit)}` : ''}</small><small>${countedLabel(it)}</small><small>${leftLabel(it)}</small>${bar(it)}</div>
       <div class="zk-q ${sig(it)}">${fmt(it.qty)}<small>${esc(it.unit)}</small></div>
       <button class="zk-b" data-zk="count" data-n="${n}">数えた</button></div>`;
     const inPlace = ([, it]) => !f || (it.place || '置き場所 未確認') === f;
@@ -205,7 +235,7 @@ const Zaiko = (() => {
   function openCount(n, bought) {
     const it = Z.items[n];
     $('#sheet').innerHTML = `<h2>${esc(it.name)} <button class="x" data-close-sheet>閉じる</button></h2>
-      <div class="note">${esc(it.place || '置き場所 未確認')}${it.stock2 ? '／ストック：' + esc(it.stock2) : ''}<br>いまの数（アプリ）：${fmt(it.qty)} ${esc(it.unit)}<br>${countedLabel(it)}</div>
+      <div class="note">${esc(it.place || '置き場所 未確認')}${it.stock2 ? '／ストック：' + esc(it.stock2) : ''}<br>いまの数（アプリ）：${fmt(it.qty)} ${esc(it.unit)}<br>${countedLabel(it)}<br>${leftLabel(it)}</div>
       <div class="row"><label>数えた数</label><input type="number" inputmode="decimal" id="zkQty" step="any" min="0"><span>${esc(it.unit)}</span></div>
       <button class="primary" data-zk="saveCount" data-n="${n}">この数にする（棚卸し）</button>
       <button class="secondary" data-zk="saveWaste" data-n="${n}">この数を捨てた</button>

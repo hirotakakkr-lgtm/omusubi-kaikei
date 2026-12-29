@@ -131,7 +131,7 @@ details.card>summary{cursor:pointer;list-style:none}
 .zk-bar i.red{background:var(--warn)}.zk-bar i.yellow{background:#e0a800}.zk-bar i.green{background:var(--ok)}
 .zk-bar b{position:absolute;left:50%;top:-2px;bottom:-2px;width:2px;background:var(--ink);opacity:.5}
 .zk-s-red{box-shadow:inset 4px 0 0 var(--warn),0 0 0 1px var(--line)!important}
-.zk-c{color:var(--sub)}.zk-c.stale{color:#b8860b;font-weight:700}
+.zk-c{color:var(--sub)}.zk-d{color:var(--sub)}.zk-d.none{opacity:.7}.zk-d.red{color:var(--warn);font-weight:700}.zk-d.yellow{color:#b8860b;font-weight:700}.zk-c.stale{color:#b8860b;font-weight:700}
 .zk-stale{width:100%;text-align:left;padding:9px 12px;margin:0 0 8px;border-radius:12px;border:1px dashed var(--line);background:#fff;font-size:13px;color:var(--sub)}
 .zk-stale.on{border-style:solid;border-color:#b8860b;color:#b8860b;font-weight:700}
 .zk-filter button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
@@ -266,7 +266,7 @@ details.rest .grid{padding:0 0 8px}
 <script src="zaiko.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.5.1';
+const APP_VERSION = '0.5.2';
 const TAKEOUT = '（持ち帰り8%）';
 // 会計画面の税の表示（8%の品があるときは税率ごとに分ける）
 function taxLineHtml(r) {
