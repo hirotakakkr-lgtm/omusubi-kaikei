@@ -104,6 +104,19 @@ textarea{width:100%;min-height:70px;padding:10px;border-radius:10px;border:1px s
 .zk-b{padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:#fff;font-weight:700;font-size:14px}
 .zk-filter{display:flex;gap:6px;overflow-x:auto;margin:0 0 10px;padding-bottom:4px}
 .zk-filter button{flex:none;padding:8px 12px;border-radius:999px;border:1px solid var(--line);background:#fff;font-size:13px;white-space:nowrap}
+.zk-badge{display:inline-block;min-width:18px;padding:0 5px;border-radius:999px;background:var(--warn);color:#fff;font-size:12px;font-weight:700;line-height:18px;margin-left:3px;font-family:system-ui,sans-serif}
+.zk-sum{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 0 8px}
+.zk-sum>div{background:#fff;border-radius:12px;padding:10px 6px;text-align:center;box-shadow:0 0 0 1px var(--line)}
+.zk-sum b{display:block;font-size:26px;font-weight:800;font-variant-numeric:tabular-nums}
+.zk-sum b.sm{font-size:18px;line-height:39px}
+.zk-sum b.warn{color:var(--warn)}
+.zk-sum span{font-size:12px;color:var(--sub)}
+.zk-x{padding:8px 4px;font-size:13px;color:var(--sub)}
+.zk-add{display:flex;gap:8px;margin-top:10px}
+.zk-add input{flex:1;min-width:0;padding:9px 10px;border:1px solid var(--line);border-radius:10px}
+.zk-2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.zk-search{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:12px;margin:0 0 10px;background:#fff}
+details.card>summary{cursor:pointer;list-style:none}
 .zk-filter button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
 .toast{position:fixed;left:50%;top:calc(64px + env(safe-area-inset-top));transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:12px;z-index:30;opacity:0;transition:opacity .2s;pointer-events:none;font-size:15px;max-width:90vw;text-align:center}
 .toast.on{opacity:1}
@@ -236,7 +249,7 @@ details.rest .grid{padding:0 0 8px}
 <script src="zaiko.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.3.1';
+const APP_VERSION = '0.4.0';
 const TAKEOUT = '（持ち帰り8%）';
 // 会計画面の税の表示（8%の品があるときは税率ごとに分ける）
 function taxLineHtml(r) {
@@ -861,12 +874,14 @@ $('#sheetBg').addEventListener('click', () => { showSheet(false); render(); });
     if (q.get('u') && q.get('t')) { await DB.kv('gasUrl', q.get('u')); await DB.kv('token', q.get('t')); S.tab = 'settings'; setTimeout(() => toast('送信先と合言葉を設定しました。「接続テスト」を押してください'), 300); }
     history.replaceState(null, '', location.pathname);
   }
+  // ホーム画面の「在庫」ショートカット（?tab=zaiko）や #zaiko で開いたら、在庫の画面から始める
+  if (new URLSearchParams(location.search).get('tab') === 'zaiko' || location.hash === '#zaiko') { S.tab = 'zaiko'; history.replaceState(null, '', location.pathname); }
   if (navigator.storage && navigator.storage.persist) { try { await navigator.storage.persist(); } catch (_) {} }
   render(); refreshHeader();
   syncSoon(1500); loadToday(true);
-  Zaiko.init().then(() => Zaiko.send());
+  Zaiko.init().then(() => Zaiko.send()).then(() => Zaiko.refresh());
   window.addEventListener('online', () => { syncSoon(500); Zaiko.send(); });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { syncSoon(500); refreshHeader(); loadToday(); } });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { syncSoon(500); refreshHeader(); loadToday(); Zaiko.refresh(); } });
   setInterval(syncNow, 60 * 1000);
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     try { await navigator.serviceWorker.register('sw.js'); } catch (_) {}
