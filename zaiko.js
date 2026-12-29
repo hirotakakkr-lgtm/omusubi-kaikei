@@ -1,4 +1,4 @@
-// 在庫の画面（v0.3.0）／買い物リスト（v0.4.0）／信号一覧（v0.5.0）／最後に数えた日（v0.5.1）／あと何日もつか（v0.5.2）
+// 在庫の画面（v0.3.0）／買い物リスト（v0.4.0）／信号一覧（v0.5.0）／最後に数えた日（v0.5.1）／あと何日もつか（v0.5.2）／シートの最終棚卸を読む（v0.5.3）
 // 今の在庫はシート「おむすび 在庫」の受け口（Apps Script）から読む。
 // 炊いた・棚卸し・捨てた は、このスマホの送信待ち（kv: zaikoQueue）に入れてから受け口へ送る。
 // 売上の受け箱・送信待ち（outbox）とは別にしてある。在庫の送信が止まっても会計の送信は止まらない。
@@ -35,8 +35,13 @@ const Zaiko = (() => {
   const SIG = [['red', '少ない', '🔴', '少ない'], ['yellow', 'もうすぐ少ない', '🟡', 'もうすぐ'], ['green', '足りている', '🟢', '足りる'], ['none', '目安なし', '⚪', '目安なし']];
   // 最後に数えた日：受け口が countedAt を返せばそれを使い、このスマホで数えた日と新しいほうを出す
   const STALE_DAYS = 7;
+  // シート「品目」の「状態（自動）」列の後ろに付く「｜最終棚卸 2026-12-25 19:00」（日本時間）を読む
+  function sheetCounted(i) {
+    const m = /最終棚卸 (\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})/.exec(String(i.status || ''));
+    return m ? `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:00+09:00` : null;
+  }
   function countedAt(i) {
-    const a = i.countedAt || i.lastCount || null, b = Z.counted[i.name] || null;
+    const a = i.countedAt || i.lastCount || sheetCounted(i), b = Z.counted[i.name] || null;
     const ta = a ? new Date(a).getTime() : NaN, tb = b ? new Date(b).getTime() : NaN;
     if (isNaN(ta) && isNaN(tb)) return null;
     return isNaN(ta) ? tb : isNaN(tb) ? ta : Math.max(ta, tb);
