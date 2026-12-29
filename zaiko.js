@@ -1,4 +1,4 @@
-// 在庫の画面（v0.3.0）／買い物リスト（v0.4.0）／信号一覧（v0.5.0）／最後に数えた日（v0.5.1）／あと何日もつか（v0.5.2）／シートの最終棚卸を読む（v0.5.3）
+// 在庫の画面（v0.3.0）／買い物リスト（v0.4.0）／信号一覧（v0.5.0）／最後に数えた日（v0.5.1）／あと何日もつか（v0.5.2）／シートの最終棚卸を読む（v0.5.3）／シートを開く（v0.5.4）
 // 今の在庫はシート「おむすび 在庫」の受け口（Apps Script）から読む。
 // 炊いた・棚卸し・捨てた は、このスマホの送信待ち（kv: zaikoQueue）に入れてから受け口へ送る。
 // 売上の受け箱・送信待ち（outbox）とは別にしてある。在庫の送信が止まっても会計の送信は止まらない。
@@ -10,7 +10,9 @@ const Zaiko = (() => {
   const placeRank = p => { const i = PLACE_ORDER.findIndex(x => (p || '').startsWith(x)); return i < 0 ? 99 : i; };
   const fmt = n => (Math.round(n * 10) / 10).toLocaleString('ja-JP');
 
-  async function conf() { return { url: (await DB.kv('zaikoUrl')) || '', token: (await DB.kv('zaikoToken')) || '' }; }
+  async function conf() { return { url: (await DB.kv('zaikoUrl')) || '', token: (await DB.kv('zaikoToken')) || '', sheet: (await DB.kv('zaikoSheetUrl')) || '' }; }
+  // 在庫シートのURLは Google のスプレッドシートだけ受け付ける
+  const okSheet = u => /^https:\/\/docs\.google\.com\/spreadsheets\//.test(u || '');
   async function init() {
     if (Z.ready) return;
     Z.queue = (await DB.kv('zaikoQueue')) || [];
@@ -161,7 +163,7 @@ const Zaiko = (() => {
 
   async function render() {
     await init();
-    const { url, token } = await conf();
+    const { url, token, sheet } = await conf();
     const items = Z.items || [];
     const rice = items.find(i => i.name === '16穀米（炊飯済み）');
     const shop = shopItems(), near = items.filter(i => isNear(i) && !NOT_BUY(i.name) && !Z.shop.pin[i.name]);
@@ -189,6 +191,7 @@ const Zaiko = (() => {
       SIG.filter(([k]) => cnt[k]).map(([k, l, e]) => `<div class="card zk-place zk-s-${k}"><h3>${e} ${l}（${cnt[k]}）</h3>${pool.filter(([, it]) => sig(it) === k).sort((a, b) => ratio(a[1]) - ratio(b[1]) || a[1].name.localeCompare(b[1].name, 'ja')).map(sline).join('')}${k === 'none' ? '<div class="note">「少ない目安」が入っていないので、少なくなっても知らせられません。在庫シートの「少ない目安」に数を入れてください。</div>' : ''}</div>`).join('');
     $('#main').innerHTML = `<div class="pad">
       ${!set ? `<div class="card"><h3>はじめに</h3><div class="note">この画面のいちばん下の「在庫の送り先」に、URLと合言葉を入れてください。</div></div>` : ''}
+      ${okSheet(sheet) ? `<a class="zk-open" href="${esc(sheet)}" target="_blank" rel="noopener">📄 在庫シートを開く</a>` : ''}
       <div class="zk-sum">
         <div><b class="${shop.length + Z.shop.extra.length ? 'warn' : ''}">${shop.length + Z.shop.extra.length}</b><span>買う物</span></div>
         <div><b>${rice ? fmt(rice.qty) : '—'}</b><span>ご飯 人前</span></div>
@@ -217,6 +220,7 @@ const Zaiko = (() => {
       <details class="card"${set ? '' : ' open'}><summary><h3 style="display:inline">在庫の送り先（最初に1回だけ設定）</h3></summary>
         <div class="row"><label>URL</label><input type="url" id="zkUrl" value="${esc(url)}" placeholder="https://script.google.com/macros/s/…/exec"></div>
         <div class="row"><label>合言葉</label><input type="password" id="zkToken" value="${esc(token)}"></div>
+        <div class="row"><label>シートURL</label><input type="url" id="zkSheet" value="${esc(sheet)}" placeholder="https://docs.google.com/spreadsheets/d/…"></div>
         <button class="secondary" data-zk="saveConf">保存して読み込む</button>
         <div class="note">売上の送信先とは別です。URLと合言葉はこのスマホの中だけに保存されます。</div>
       </details>
@@ -287,11 +291,19 @@ const Zaiko = (() => {
     if (a === 'cookedOk') { showSheet(false); await enqueue({ type: 'cooked', times: 1 }); toast('炊いたご飯を＋10人前にしました'); render(); return; }
     if (a === 'saveConf') {
       await DB.kv('zaikoUrl', $('#zkUrl').value.trim()); await DB.kv('zaikoToken', $('#zkToken').value.trim());
+      const sh = $('#zkSheet').value.trim();
+      if (sh && !okSheet(sh)) { toast('シートURLは https://docs.google.com/spreadsheets/ で始まるものを入れてください'); return; }
+      await DB.kv('zaikoSheetUrl', sh);
       Z.at = null; toast('保存しました'); await send(); await load(true); return;
     }
   }
 
-  async function setupFromHash(q) { if (q.get('zu') && q.get('zt')) { await DB.kv('zaikoUrl', q.get('zu')); await DB.kv('zaikoToken', q.get('zt')); return true; } return false; }
+  async function setupFromHash(q) {
+    let done = false;
+    if (q.get('zu') && q.get('zt')) { await DB.kv('zaikoUrl', q.get('zu')); await DB.kv('zaikoToken', q.get('zt')); done = true; }
+    if (okSheet(q.get('zs'))) { await DB.kv('zaikoSheetUrl', q.get('zs')); done = true; }
+    return done;
+  }
 
   return { render, click, send, init, setupFromHash, refresh: () => load(false), shopText, badge };
 })();
