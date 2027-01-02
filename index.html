@@ -267,7 +267,7 @@ details.rest .grid{padding:0 0 8px}
 <script src="zaiko.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '0.5.5';
+const APP_VERSION = '0.5.6';
 const TAKEOUT = '（持ち帰り8%）';
 // 会計画面の税の表示（8%の品があるときは税率ごとに分ける）
 function taxLineHtml(r) {
@@ -398,7 +398,7 @@ function itemBtn(m, soldOut) {
   </button>`;
 }
 function renderPos() {
-  let list = MENU.filter(m => m.cat === S.cat)
+  let list = MENU.filter(m => m.cat === S.cat && !m.hidden)
     .sort((a, b) => (S.usage[b.id] || 0) - (S.usage[a.id] || 0) || a.order - b.order);
   const extrasHere = S.draft.extras.filter(e => e.cat === S.cat && e.qty > 0);
   const t = S.cat === 'food' ? todayMenu() : null;
